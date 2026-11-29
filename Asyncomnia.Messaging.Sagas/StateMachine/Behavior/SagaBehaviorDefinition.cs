@@ -1,4 +1,5 @@
 ﻿using Asyncomnia.Messaging.Sagas.StateMachine.Configuration;
+using Asyncomnia.Messaging.Sagas.StateMachine.Context;
 
 namespace Asyncomnia.Messaging.Sagas.StateMachine.Behavior;
 

@@ -1,9 +1,7 @@
-﻿namespace Asyncomnia.Messaging.Sagas.StateMachine.Behavior;
+﻿namespace Asyncomnia.Messaging.Sagas.StateMachine.Context;
 
-public sealed class SagaContext<TSagaInstance, TMessage> where TSagaInstance : AsyncomniaSagaInstance
-                                                         where TMessage: class, IMessage
+public abstract class BaseSagaContext<TSagaInstance> where TSagaInstance: AsyncomniaSagaInstance
 {
-    public TMessage Message { get; }
     public TSagaInstance State { get; }
     public CancellationToken CancellationToken { get; }
     public IServiceProvider Services { get; }
@@ -11,13 +9,11 @@ public sealed class SagaContext<TSagaInstance, TMessage> where TSagaInstance : A
     private readonly IEventPublisher _eventPublisher;
     private readonly ICommandSender _commandSender;
 
-    internal SagaContext(TMessage message, TSagaInstance state, CancellationToken cancellationToken, IServiceProvider serviceProvider)
+    protected BaseSagaContext(TSagaInstance state, CancellationToken cancellationToken, IServiceProvider serviceProvider)
     {
-        ArgumentNullException.ThrowIfNull(message);
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(serviceProvider);
 
-        Message = message;
         State = state;
         CancellationToken = cancellationToken;
         Services = serviceProvider;
@@ -44,7 +40,7 @@ public sealed class SagaContext<TSagaInstance, TMessage> where TSagaInstance : A
     }
 
     public Task<Guid> ScheduleAsync<TScheduledMessage>(TScheduledMessage message, TimeSpan delay, MessageDispatchOptions? options = null)
-        where TScheduledMessage: class, IMessage
+        where TScheduledMessage : class, IMessage
     {
         ArgumentNullException.ThrowIfNull(message);
 

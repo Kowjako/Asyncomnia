@@ -2,25 +2,17 @@
 
 namespace Asyncomnia.Messaging.Sagas.StateMachine.Configuration.Composite;
 
-public class CompositeEvent<TSagaInstance> where TSagaInstance : AsyncomniaSagaInstance
+public abstract class CompositeEvent { }
+
+internal sealed class CompositeEvent<TSagaInstance> : CompositeEvent where TSagaInstance : AsyncomniaSagaInstance
 {
     private readonly Func<TSagaInstance, CompositeEventStatus> _statusSelector;
     private readonly FrozenDictionary<ISagaEvent, uint> _eventBits;
     private readonly uint _completedMask;
 
-    public CompositeEvent(Func<TSagaInstance, CompositeEventStatus> statusSelector, params ISagaEvent[] @events)
+    internal CompositeEvent(Func<TSagaInstance, CompositeEventStatus> statusSelector, params ISagaEvent[] @events)
     {
-        _statusSelector = statusSelector ?? throw new ArgumentNullException(nameof(statusSelector));
-
-        if (@events == null || @events.Length == 0)
-        {
-            throw new ArgumentException(nameof(events));
-        }
-
-        if (events.Length > 32)
-        {
-            throw new ArgumentOutOfRangeException(nameof(events), "CompositeEvent supports at most 32 events.");
-        }
+        _statusSelector = statusSelector;
 
         // For each event store bit mask, like 1,2,4,8,16 etc.
         _eventBits = events

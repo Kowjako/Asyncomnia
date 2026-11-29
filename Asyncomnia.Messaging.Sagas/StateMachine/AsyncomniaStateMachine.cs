@@ -1,5 +1,6 @@
 ﻿using Asyncomnia.Messaging.Sagas.StateMachine.Behavior;
 using Asyncomnia.Messaging.Sagas.StateMachine.Configuration;
+using Asyncomnia.Messaging.Sagas.StateMachine.Configuration.Composite;
 
 namespace Asyncomnia.Messaging.Sagas.StateMachine;
 
@@ -7,6 +8,7 @@ public abstract class AsyncomniaStateMachine<TSagaInstance> where TSagaInstance 
 {
     private readonly Dictionary<string, State> _states = new();
     private readonly Dictionary<Type, ISagaEvent> _events = new();
+    private readonly List<CompositeEvent<TSagaInstance>> _compositeEvents = new();
     private readonly Dictionary<BehaviorKey, SagaBehaviorConfiguration<TSagaInstance>> _behaviors = new();
 
     public IReadOnlyList<State> States => _states.Values.ToArray();
@@ -23,6 +25,45 @@ public abstract class AsyncomniaStateMachine<TSagaInstance> where TSagaInstance 
         var state = new State(name);
         RegisterState(state);
         return state;
+    }
+
+    protected CompositeEvent CompositeEvent(Func<TSagaInstance, CompositeEventStatus> statusSelector, params ISagaEvent[] @events)
+    {
+        ArgumentNullException.ThrowIfNull(statusSelector);
+
+        if (@events == null || @events.Length < 2)
+        {
+            throw new ArgumentException("CompositeEvent requires at least 2 events", nameof(events));
+        }
+
+        if (@events.Any(x => x is null))
+        {
+            throw new ArgumentException("CompositeEvent cannot contain null events", nameof(events));
+        }
+
+        if (@events.DistinctBy(x => x.Type).Count() != @events.Length)
+        {
+            throw new ArgumentException("CompositeEvent cannot contain duplicated events", nameof(events));
+        }
+
+        if (events.Length > 32)
+        {
+            throw new ArgumentOutOfRangeException(nameof(events), "CompositeEvent supports at most 32 events.");
+        }
+
+        foreach (var @event in @events)
+        {
+            var declaredType = @event.Type;
+
+            if (!_events.TryGetValue(declaredType, out var existingStateMachineEvent) || !ReferenceEquals(existingStateMachineEvent, @event))
+            {
+                throw new ArgumentException($"Event type: {@event.Type.Name} does not belong to current state machine", nameof(@event));
+            }
+        }
+
+        var compositeEvent = new CompositeEvent<TSagaInstance>(statusSelector, @events);
+        _compositeEvents.Add(compositeEvent);
+        return compositeEvent;
     }
 
     protected SagaEvent<TMessage> Event<TMessage>(Action<SagaEventConfiguration<TMessage>> configuration) where TMessage: class, IMessage
