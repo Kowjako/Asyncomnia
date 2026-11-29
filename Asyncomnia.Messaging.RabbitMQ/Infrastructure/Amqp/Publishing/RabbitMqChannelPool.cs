@@ -12,6 +12,12 @@ internal interface IRabbitMqChannelPool : IDisposable, IAsyncDisposable
     void Return(RabbitMqChannelPoolSlot slot);
 }
 
+// Channel pool is using for good throughput,
+// imagine we have only 1 channel for publishing, at first: channels are not thread safe
+// so if we can publish from multiple threads, we need to lock this channel for each thread,
+// so its bottleneck. As ideal pattern to use channel pool and thread-safe System.Threading.Channel
+// for renting and returing them back, so if we have 4 channels, 4 parallel threads can write to rabbitmq at 
+// the same time (each writer uses its own "rented" channel) 
 internal sealed class RabbitMqChannelPool : IRabbitMqChannelPool
 {
     private readonly Channel<RabbitMqChannelPoolSlot> _availableSlots;

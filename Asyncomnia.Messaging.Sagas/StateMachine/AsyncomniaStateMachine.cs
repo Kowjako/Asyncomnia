@@ -9,7 +9,7 @@ public abstract class AsyncomniaStateMachine<TSagaInstance> where TSagaInstance 
     private readonly Dictionary<string, State> _states = new();
     private readonly Dictionary<Type, ISagaEvent> _events = new();
     private readonly List<CompositeEvent<TSagaInstance>> _compositeEvents = new();
-    private readonly Dictionary<BehaviorKey, SagaBehaviorConfiguration<TSagaInstance>> _behaviors = new();
+    private readonly Dictionary<BehaviorKey, SagaMessageBehaviorConfiguration<TSagaInstance>> _behaviors = new();
 
     public IReadOnlyList<State> States => _states.Values.ToArray();
     public IReadOnlyList<Type> MessageTypes => _events.Keys.ToArray();
@@ -125,6 +125,24 @@ public abstract class AsyncomniaStateMachine<TSagaInstance> where TSagaInstance 
         return new SagaBehaviorConfiguration<TSagaInstance, TMessage>(@event, States);
     }
 
+    protected SagaCompositeBehaviorConfiguration<TSagaInstance> When(CompositeEvent @event)
+    {
+        ArgumentNullException.ThrowIfNull(@event);
+
+        if (@event is not CompositeEvent<TSagaInstance> compositeEvent)
+        {
+            throw new ArgumentException($"Composite event {@event.GetType()} is not a composite event for this saga", nameof(@event));
+        }
+
+        if (!_compositeEvents.Any(x => ReferenceEquals(x, compositeEvent)))
+        {
+            throw new InvalidOperationException(
+                $"Composite event for message type '{@event.GetType()}' is not registered in state machine '{GetType().FullName}'.");
+        }
+
+        return new SagaCompositeBehaviorConfiguration<TSagaInstance>(compositeEvent, States);
+    }
+
     protected SagaBehaviorConfiguration<TSagaInstance> Ignore<TMessage>(SagaEvent<TMessage> @event) where TMessage: class, IMessage
     {
         ArgumentNullException.ThrowIfNull(@event);
@@ -144,7 +162,7 @@ public abstract class AsyncomniaStateMachine<TSagaInstance> where TSagaInstance 
         return new SagaBehaviorEmptyConfiguration<TSagaInstance, TMessage>();
     }
 
-    internal bool TryGetBehavior(string currentState, Type messageType, out SagaBehaviorConfiguration<TSagaInstance>? behavior)
+    internal bool TryGetBehavior(string currentState, Type messageType, out SagaMessageBehaviorConfiguration<TSagaInstance>? behavior)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(currentState);
         ArgumentNullException.ThrowIfNull(messageType);
@@ -184,14 +202,23 @@ public abstract class AsyncomniaStateMachine<TSagaInstance> where TSagaInstance 
 
         foreach (var definition in definitions)
         {
-            // Tie key (state + event) to list of definied activities.
-            // So we can have key for Initial + Event1, Initial + Event2 etc.
-            var key = new BehaviorKey(state.Name, definition.MessageType);
-
-            if (!_behaviors.TryAdd(key, definition))
+            // Typical events, commands
+            if (definition is SagaMessageBehaviorConfiguration<TSagaInstance> messageBehaviorConfiguration)
             {
-                throw new InvalidOperationException(
-                    $"State machine '{GetType().FullName}' already contains a behavior for message type '{definition.MessageType.FullName}' in state '{state.Name}'.");
+                // [state + event]: {behavior(list of activities)}
+                // So we can have behavior (list of activities) for [Initial + Event1], [Initial + Event2] etc.
+                var key = new BehaviorKey(state.Name, messageBehaviorConfiguration.MessageType);
+
+                if (!_behaviors.TryAdd(key, messageBehaviorConfiguration))
+                {
+                    throw new InvalidOperationException(
+                        $"State machine '{GetType().FullName}' already contains a behavior for message type '{messageBehaviorConfiguration.MessageType.FullName}' in state '{state.Name}'.");
+                }
+            }
+            // Composite events
+            else
+            {
+
             }
         }
     }

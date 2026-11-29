@@ -32,7 +32,7 @@ public static class ServiceCollectionExtensions
         // create topology (queues and appropriate binding keys)
         services.TryAddSingleton<IMessageHandlerCatalog, MessageHandlerCatalog>();
         
-        // Maps evnet/command type to dispatch delegate, used by rabbitmq consumer
+        // Maps event/command type to dispatch delegate, used by rabbitmq consumer
         services.TryAddSingleton<IMessageDispatchCatalog, MessageDispatchCatalog>();
 
         services.AddOptions<InMemoryRetryOptions>();
