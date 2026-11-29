@@ -47,7 +47,7 @@ public abstract class AsyncomniaStateMachine<TSagaInstance> where TSagaInstance 
         return sagaEvent;
     }
 
-    protected void Initially(params SagaBehaviorConfiguration<TSagaInstance>[]  behaviors)
+    protected void Initially(params SagaBehaviorConfiguration<TSagaInstance>[] behaviors)
     {
        RegisterBehaviors(Configuration.State.Initial, behaviors);
     }
