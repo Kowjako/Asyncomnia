@@ -185,8 +185,26 @@ public abstract class AsyncomniaStateMachine<TSagaInstance> where TSagaInstance 
         return _events.TryGetValue(messageType, out sagaEvent);
     }
 
-    internal bool TryGetCompositeEvents(string currentState, ISagaEvent @event, out IReadOnlyList<(CompositeEvent<TSagaInstance>, SagaCompositeBehaviorConfiguration<TSagaInstance>)> compositeEvents)
+    internal bool TryGetCompositeBehaviors(string currentState, ISagaEvent @event,
+        out IReadOnlyList<(CompositeEvent<TSagaInstance> CompositeEvent, SagaCompositeBehaviorConfiguration<TSagaInstance> Behavior)> compositeEvents)
     {
+        // We can have in the same state few composits which contains same event,
+        // so we need to return list of composite + behavior not just single item
+        //
+        // As example:
+        // CustomerReady = CompositeEvent(x => x.CustomerReadyStatus, CustomerLoaded, AddressLoaded);
+        // CheckoutReady = CompositeEvent(x => x.CheckoutReadyStatus, CustomerLoaded, PaymentLoaded);
+        //
+        // During(GatheringInfo,
+        //  When(CustomerLoaded)
+        //      .Then(...),
+        //  When(CustomerReady)
+        //      .Then(...),
+        //  When(CheckoutReady)
+        //      .Then(...));
+        //
+        // So during GatheringInfo if we get CustomerLoaded we need to set mask bit for two composite events
+
         ArgumentException.ThrowIfNullOrWhiteSpace(currentState);
         ArgumentNullException.ThrowIfNull(@event);
 
