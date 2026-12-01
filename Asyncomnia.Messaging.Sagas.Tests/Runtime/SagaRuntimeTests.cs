@@ -1,5 +1,6 @@
 using Asyncomnia.Messaging.Sagas.Runtime;
 using Asyncomnia.Messaging.Sagas.StateMachine;
+using Asyncomnia.Messaging.Sagas.StateMachine.Configuration.Composite;
 using Asyncomnia.Messaging.Sagas.Tests.TestDoubles;
 
 namespace Asyncomnia.Messaging.Sagas.Tests.Runtime;
@@ -249,12 +250,176 @@ public sealed class SagaRuntimeTests
         Assert.Single(repository.UpdateCalls);
     }
 
+    [Fact]
+    public async Task HandleAsync_WhenLastComponentArrives_ExecutesMessageBeforeComposite()
+    {
+        var correlationId = Guid.NewGuid();
+        var instance = new TestSagaInstance { CorrelationId = correlationId };
+        var repository = new StubSagaRepository<TestSagaInstance>();
+        var runtime = CreateRuntime<CompositeRuntimeStateMachine>(repository);
+
+        repository.EnqueueGetResult(instance);
+        await runtime.HandleAsync(new TestEvent(correlationId), CreateMetadata());
+
+        repository.EnqueueGetResult(instance);
+        await runtime.HandleAsync(new SecondTestEvent(correlationId), CreateMetadata());
+
+        Assert.Equal(3u, instance.CompositeStatus.Mask);
+        Assert.Equal(
+            ["message:first", "message:second", "composite"],
+            instance.ExecutedActivities);
+        Assert.Equal(2, repository.UpdateCalls.Count);
+    }
+
+    [Fact]
+    public async Task HandleAsync_WhenComponentHasNoMessageBehavior_StillCompletesComposite()
+    {
+        var correlationId = Guid.NewGuid();
+        var instance = new TestSagaInstance { CorrelationId = correlationId };
+        var repository = new StubSagaRepository<TestSagaInstance>();
+        var runtime = CreateRuntime<CompositeOnlyStateMachine>(repository);
+
+        repository.EnqueueGetResult(instance);
+        await runtime.HandleAsync(new TestEvent(correlationId), CreateMetadata());
+
+        repository.EnqueueGetResult(instance);
+        await runtime.HandleAsync(new SecondTestEvent(correlationId), CreateMetadata());
+
+        Assert.Equal(3u, instance.CompositeStatus.Mask);
+        Assert.Equal(["composite"], instance.ExecutedActivities);
+        Assert.Equal(2, repository.UpdateCalls.Count);
+    }
+
+    [Fact]
+    public async Task HandleAsync_WhenCompletedComponentIsRepeated_DoesNotExecuteCompositeAgain()
+    {
+        var correlationId = Guid.NewGuid();
+        var instance = new TestSagaInstance { CorrelationId = correlationId };
+        var repository = new StubSagaRepository<TestSagaInstance>();
+        var runtime = CreateRuntime<CompositeOnlyStateMachine>(repository);
+
+        repository.EnqueueGetResult(instance);
+        await runtime.HandleAsync(new TestEvent(correlationId), CreateMetadata());
+        repository.EnqueueGetResult(instance);
+        await runtime.HandleAsync(new SecondTestEvent(correlationId), CreateMetadata());
+        repository.EnqueueGetResult(instance);
+        await runtime.HandleAsync(new TestEvent(correlationId), CreateMetadata());
+
+        Assert.Equal(3u, instance.CompositeStatus.Mask);
+        Assert.Equal(["composite"], instance.ExecutedActivities);
+        Assert.Equal(3, repository.UpdateCalls.Count);
+    }
+
+    [Fact]
+    public async Task HandleAsync_WhenEventCompletesTwoComposites_UpdatesAllMasksBeforeBehaviors()
+    {
+        var correlationId = Guid.NewGuid();
+        var instance = new TestSagaInstance { CorrelationId = correlationId };
+        var repository = new StubSagaRepository<TestSagaInstance>();
+        var runtime = CreateRuntime<SharedComponentStateMachine>(repository);
+
+        repository.EnqueueGetResult(instance);
+        await runtime.HandleAsync(new SecondTestEvent(correlationId), CreateMetadata());
+        repository.EnqueueGetResult(instance);
+        await runtime.HandleAsync(new ThirdTestEvent(correlationId), CreateMetadata());
+        repository.EnqueueGetResult(instance);
+        await runtime.HandleAsync(new TestEvent(correlationId), CreateMetadata());
+
+        Assert.Equal(3u, instance.CompositeStatus.Mask);
+        Assert.Equal(3u, instance.SecondaryCompositeStatus.Mask);
+        Assert.Equal(
+            ["A:3:3", "B:3:3"],
+            instance.ExecutedActivities);
+    }
+
+    [Fact]
+    public async Task HandleAsync_WhenMessageBehaviorChangesState_UsesEntryStateComposite()
+    {
+        var correlationId = Guid.NewGuid();
+        var instance = new TestSagaInstance { CorrelationId = correlationId };
+        var repository = new StubSagaRepository<TestSagaInstance>();
+        var runtime = CreateRuntime<TransitioningComponentStateMachine>(repository);
+
+        repository.EnqueueGetResult(instance);
+        await runtime.HandleAsync(new TestEvent(correlationId), CreateMetadata());
+        repository.EnqueueGetResult(instance);
+        await runtime.HandleAsync(new SecondTestEvent(correlationId), CreateMetadata());
+
+        Assert.Equal(TransitioningComponentStateMachine.ReadyStateName, instance.CurrentState);
+        Assert.Equal(["composite:Ready"], instance.ExecutedActivities);
+    }
+
+    [Fact]
+    public async Task HandleAsync_WhenSameCompositeSpansStates_CarriesPartialMaskToNextState()
+    {
+        var correlationId = Guid.NewGuid();
+        var instance = new TestSagaInstance { CorrelationId = correlationId };
+        var repository = new StubSagaRepository<TestSagaInstance>();
+        var runtime = CreateRuntime<CrossStateCompositeStateMachine>(repository);
+
+        repository.EnqueueGetResult(instance);
+        await runtime.HandleAsync(new TestEvent(correlationId), CreateMetadata());
+
+        Assert.Equal(CrossStateCompositeStateMachine.GatheringStateName, instance.CurrentState);
+        Assert.Equal(1u, instance.CompositeStatus.Mask);
+        Assert.Empty(instance.ExecutedActivities);
+
+        repository.EnqueueGetResult(instance);
+        await runtime.HandleAsync(new SecondTestEvent(correlationId), CreateMetadata());
+
+        Assert.Equal(3u, instance.CompositeStatus.Mask);
+        Assert.Equal(["gathering-composite"], instance.ExecutedActivities);
+    }
+
+    [Fact]
+    public async Task HandleAsync_WhenComponentBehaviorThrows_DoesNotSetCompositeMaskOrUpdateSaga()
+    {
+        var correlationId = Guid.NewGuid();
+        var instance = new TestSagaInstance { CorrelationId = correlationId };
+        var repository = new StubSagaRepository<TestSagaInstance>();
+        var runtime = CreateRuntime<ThrowingCompositeComponentStateMachine>(repository);
+        repository.EnqueueGetResult(instance);
+
+        await Assert.ThrowsAsync<TestBehaviorException>(() =>
+            runtime.HandleAsync(new TestEvent(correlationId), CreateMetadata()));
+
+        Assert.Equal(0u, instance.CompositeStatus.Mask);
+        Assert.Empty(instance.ExecutedActivities);
+        Assert.Empty(repository.UpdateCalls);
+    }
+
+    [Fact]
+    public async Task HandleAsync_WhenCompositeIsConfiguredOnlyForAnotherState_ThrowsWithoutUpdating()
+    {
+        var correlationId = Guid.NewGuid();
+        var instance = new TestSagaInstance { CorrelationId = correlationId };
+        var repository = new StubSagaRepository<TestSagaInstance>();
+        var runtime = CreateRuntime<CompositeInAnotherStateStateMachine>(repository);
+        repository.EnqueueGetResult(instance);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            runtime.HandleAsync(new TestEvent(correlationId), CreateMetadata()));
+
+        Assert.Equal(0u, instance.CompositeStatus.Mask);
+        Assert.Empty(repository.UpdateCalls);
+    }
+
     private static SagaRuntime<RuntimeStateMachine, TestSagaInstance> CreateRuntime(
         StubSagaRepository<TestSagaInstance> repository)
     {
         return new SagaRuntime<RuntimeStateMachine, TestSagaInstance>(
             repository,
             new RuntimeStateMachine(),
+            new TestServiceProvider());
+    }
+
+    private static SagaRuntime<TStateMachine, TestSagaInstance> CreateRuntime<TStateMachine>(
+        StubSagaRepository<TestSagaInstance> repository)
+        where TStateMachine : AsyncomniaStateMachine<TestSagaInstance>, new()
+    {
+        return new SagaRuntime<TStateMachine, TestSagaInstance>(
+            repository,
+            new TStateMachine(),
             new TestServiceProvider());
     }
 
@@ -318,6 +483,168 @@ public sealed class SagaRuntimeTests
                 configuration.CorrelateByMessageCorrelationId());
 
             Initially(When(timeout));
+        }
+    }
+
+    private sealed class CompositeRuntimeStateMachine : AsyncomniaStateMachine<TestSagaInstance>
+    {
+        public CompositeRuntimeStateMachine()
+        {
+            var first = Event<TestEvent>(configuration =>
+                configuration.CorrelateById(message => message.SagaId));
+            var second = Event<SecondTestEvent>(configuration =>
+                configuration.CorrelateById(message => message.SagaId));
+            var composite = CompositeEvent(
+                saga => saga.CompositeStatus,
+                first,
+                second);
+
+            Initially(
+                When(first).Then(context =>
+                    context.State.ExecutedActivities.Add("message:first")),
+                When(second).Then(context =>
+                    context.State.ExecutedActivities.Add("message:second")),
+                When(composite).Then(context =>
+                    context.State.ExecutedActivities.Add("composite")));
+        }
+    }
+
+    private sealed class CompositeOnlyStateMachine : AsyncomniaStateMachine<TestSagaInstance>
+    {
+        public CompositeOnlyStateMachine()
+        {
+            var first = Event<TestEvent>(configuration =>
+                configuration.CorrelateById(message => message.SagaId));
+            var second = Event<SecondTestEvent>(configuration =>
+                configuration.CorrelateById(message => message.SagaId));
+            var composite = CompositeEvent(
+                saga => saga.CompositeStatus,
+                first,
+                second);
+
+            Initially(
+                When(composite).Then(context =>
+                    context.State.ExecutedActivities.Add("composite")));
+        }
+    }
+
+    private sealed class SharedComponentStateMachine : AsyncomniaStateMachine<TestSagaInstance>
+    {
+        public SharedComponentStateMachine()
+        {
+            var shared = Event<TestEvent>(configuration =>
+                configuration.CorrelateById(message => message.SagaId));
+            var second = Event<SecondTestEvent>(configuration =>
+                configuration.CorrelateById(message => message.SagaId));
+            var third = Event<ThirdTestEvent>(configuration =>
+                configuration.CorrelateById(message => message.SagaId));
+            var firstComposite = CompositeEvent(
+                saga => saga.CompositeStatus,
+                shared,
+                second);
+            var secondComposite = CompositeEvent(
+                saga => saga.SecondaryCompositeStatus,
+                shared,
+                third);
+
+            Initially(
+                When(firstComposite).Then(context =>
+                    context.State.ExecutedActivities.Add(
+                        $"A:{context.State.CompositeStatus.Mask}:{context.State.SecondaryCompositeStatus.Mask}")),
+                When(secondComposite).Then(context =>
+                    context.State.ExecutedActivities.Add(
+                        $"B:{context.State.CompositeStatus.Mask}:{context.State.SecondaryCompositeStatus.Mask}")));
+        }
+    }
+
+    private sealed class TransitioningComponentStateMachine : AsyncomniaStateMachine<TestSagaInstance>
+    {
+        public const string ReadyStateName = "Ready";
+
+        public TransitioningComponentStateMachine()
+        {
+            var ready = State(ReadyStateName);
+            var first = Event<TestEvent>(configuration =>
+                configuration.CorrelateById(message => message.SagaId));
+            var second = Event<SecondTestEvent>(configuration =>
+                configuration.CorrelateById(message => message.SagaId));
+            var composite = CompositeEvent(
+                saga => saga.CompositeStatus,
+                first,
+                second);
+
+            Initially(
+                When(first),
+                When(second).TransitionTo(ready),
+                When(composite).Then(context =>
+                    context.State.ExecutedActivities.Add(
+                        $"composite:{context.State.CurrentState}")));
+        }
+    }
+
+    private sealed class ThrowingCompositeComponentStateMachine : AsyncomniaStateMachine<TestSagaInstance>
+    {
+        public ThrowingCompositeComponentStateMachine()
+        {
+            var first = Event<TestEvent>(configuration =>
+                configuration.CorrelateById(message => message.SagaId));
+            var second = Event<SecondTestEvent>(configuration =>
+                configuration.CorrelateById(message => message.SagaId));
+            var composite = CompositeEvent(
+                saga => saga.CompositeStatus,
+                first,
+                second);
+
+            Initially(
+                When(first).Then(_ =>
+                    throw new TestBehaviorException("component failed")),
+                When(composite));
+        }
+    }
+
+    private sealed class CrossStateCompositeStateMachine : AsyncomniaStateMachine<TestSagaInstance>
+    {
+        public const string GatheringStateName = "Gathering";
+
+        public CrossStateCompositeStateMachine()
+        {
+            var gathering = State(GatheringStateName);
+            var first = Event<TestEvent>(configuration =>
+                configuration.CorrelateById(message => message.SagaId));
+            var second = Event<SecondTestEvent>(configuration =>
+                configuration.CorrelateById(message => message.SagaId));
+            var composite = CompositeEvent(
+                saga => saga.CompositeStatus,
+                first,
+                second);
+
+            Initially(
+                When(first).TransitionTo(gathering),
+                When(composite).Then(context =>
+                    context.State.ExecutedActivities.Add("initial-composite")));
+
+            During(
+                gathering,
+                When(composite).Then(context =>
+                    context.State.ExecutedActivities.Add("gathering-composite")));
+        }
+    }
+
+    private sealed class CompositeInAnotherStateStateMachine : AsyncomniaStateMachine<TestSagaInstance>
+    {
+        public CompositeInAnotherStateStateMachine()
+        {
+            var gathering = State("Gathering");
+            var first = Event<TestEvent>(configuration =>
+                configuration.CorrelateById(message => message.SagaId));
+            var second = Event<SecondTestEvent>(configuration =>
+                configuration.CorrelateById(message => message.SagaId));
+            var composite = CompositeEvent(
+                saga => saga.CompositeStatus,
+                first,
+                second);
+
+            During(gathering, When(composite));
         }
     }
 

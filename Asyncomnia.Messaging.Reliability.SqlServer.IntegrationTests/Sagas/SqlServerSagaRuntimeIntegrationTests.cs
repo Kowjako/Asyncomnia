@@ -9,6 +9,7 @@ using Asyncomnia.Messaging.Sagas.DependencyInjection;
 using Asyncomnia.Messaging.Sagas.Persistence;
 using Asyncomnia.Messaging.Sagas.StateMachine;
 using Asyncomnia.Messaging.Sagas.StateMachine.Configuration;
+using Asyncomnia.Messaging.Sagas.StateMachine.Configuration.Composite;
 using Dapper;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.DependencyInjection;
@@ -177,6 +178,104 @@ public sealed class SqlServerSagaRuntimeIntegrationTests : IAsyncLifetime
         Assert.Equal(2, _concurrencyProbe.ExecutionCount);
         Assert.Equal(3, await CountAsync("[asyncomnia].[Inbox]"));
         Assert.Equal(1, await CountAsync("[asyncomnia].[Saga]"));
+    }
+
+    [Fact]
+    public async Task HandleEventsAsync_WhenForkJoinCompletes_PersistsMaskAndExecutesCompositeOnce()
+    {
+        var sagaId = Guid.NewGuid();
+
+        await DispatchEventAsync(
+            Guid.NewGuid(),
+            new StartIntegrationOrderSaga(
+                sagaId,
+                Guid.NewGuid(),
+                "fork-join-customer"));
+
+        await DispatchEventAsync(
+            Guid.NewGuid(),
+            new IntegrationStockCalculated(sagaId, 10));
+
+        var afterStock = Assert.IsType<IntegrationRuntimeSaga>(
+            await LoadSagaAsync(sagaId));
+        Assert.Equal(1u, afterStock.CalculationStatus.Mask);
+        Assert.Equal(0, afterStock.CalculationCompletedCount);
+        Assert.Equal(IntegrationRuntimeStateMachine.ActiveStateName, afterStock.CurrentState);
+
+        await DispatchEventAsync(
+            Guid.NewGuid(),
+            new IntegrationPriceCalculated(sagaId, 20));
+
+        var afterPrice = Assert.IsType<IntegrationRuntimeSaga>(
+            await LoadSagaAsync(sagaId));
+        Assert.Equal(3u, afterPrice.CalculationStatus.Mask);
+        Assert.Equal(0, afterPrice.CalculationCompletedCount);
+
+        await DispatchEventAsync(
+            Guid.NewGuid(),
+            new IntegrationDeliveryCalculated(sagaId, 30));
+
+        var completed = Assert.IsType<IntegrationRuntimeSaga>(
+            await LoadSagaAsync(sagaId));
+        Assert.Equal(7u, completed.CalculationStatus.Mask);
+        Assert.Equal(1, completed.CalculationCompletedCount);
+        Assert.Equal(10, completed.StockCost);
+        Assert.Equal(20, completed.Price);
+        Assert.Equal(30, completed.DeliveryCost);
+        Assert.Equal(IntegrationRuntimeStateMachine.ReadyStateName, completed.CurrentState);
+
+        await DispatchEventAsync(
+            Guid.NewGuid(),
+            new IntegrationDeliveryCalculated(sagaId, 99));
+
+        var afterDuplicate = Assert.IsType<IntegrationRuntimeSaga>(
+            await LoadSagaAsync(sagaId));
+        Assert.Equal(7u, afterDuplicate.CalculationStatus.Mask);
+        Assert.Equal(1, afterDuplicate.CalculationCompletedCount);
+        Assert.Equal(30, afterDuplicate.DeliveryCost);
+        Assert.Equal(IntegrationRuntimeStateMachine.ReadyStateName, afterDuplicate.CurrentState);
+        Assert.Equal(5, await CountAsync("[asyncomnia].[Inbox]"));
+        Assert.Equal(1, await CountAsync("[asyncomnia].[Saga]"));
+        Assert.Equal(1, await CountAsync("[dbo].[Orders]"));
+        Assert.Equal(2, await CountAsync("[asyncomnia].[Outbox]"));
+    }
+
+    [Fact]
+    public async Task HandleEventAsync_WhenCompositeBehaviorFails_RollsBackLastBitInboxDomainAndOutbox()
+    {
+        var sagaId = Guid.NewGuid();
+        var failingOrderId = Guid.NewGuid();
+
+        await DispatchEventAsync(
+            Guid.NewGuid(),
+            new StartIntegrationOrderSaga(
+                sagaId,
+                Guid.NewGuid(),
+                "failing-join-customer"));
+        await DispatchEventAsync(
+            Guid.NewGuid(),
+            new IntegrationFailingJoinStarted(sagaId, failingOrderId));
+
+        var beforeFailure = Assert.IsType<IntegrationRuntimeSaga>(
+            await LoadSagaAsync(sagaId));
+        Assert.Equal(1u, beforeFailure.FailingJoinStatus.Mask);
+
+        var exception = await Assert.ThrowsAsync<SagaIntegrationException>(() =>
+            DispatchEventAsync(
+                Guid.NewGuid(),
+                new IntegrationFailingJoinFinished(sagaId, failingOrderId)));
+
+        Assert.Equal("Simulated composite behavior failure.", exception.Message);
+
+        var afterFailure = Assert.IsType<IntegrationRuntimeSaga>(
+            await LoadSagaAsync(sagaId));
+        Assert.Equal(1u, afterFailure.FailingJoinStatus.Mask);
+        Assert.Equal(0, afterFailure.FailingJoinExecutions);
+        Assert.Equal(IntegrationRuntimeStateMachine.ActiveStateName, afterFailure.CurrentState);
+        Assert.Equal(2, await CountAsync("[asyncomnia].[Inbox]"));
+        Assert.Equal(1, await CountAsync("[asyncomnia].[Saga]"));
+        Assert.Equal(1, await CountAsync("[dbo].[Orders]"));
+        Assert.Equal(1, await CountAsync("[asyncomnia].[Outbox]"));
     }
 
     public async Task InitializeAsync()
@@ -355,6 +454,20 @@ public sealed record FailIntegrationOrderSaga(
     Guid SagaId,
     Guid OrderId) : IEvent;
 
+public sealed record IntegrationStockCalculated(Guid SagaId, int Cost) : IEvent;
+
+public sealed record IntegrationPriceCalculated(Guid SagaId, int Price) : IEvent;
+
+public sealed record IntegrationDeliveryCalculated(Guid SagaId, int Cost) : IEvent;
+
+public sealed record IntegrationFailingJoinStarted(
+    Guid SagaId,
+    Guid OrderId) : IEvent;
+
+public sealed record IntegrationFailingJoinFinished(
+    Guid SagaId,
+    Guid OrderId) : IEvent;
+
 public sealed record IntegrationSagaProgressed(
     Guid SagaId,
     string Stage) : IEvent;
@@ -365,16 +478,26 @@ public sealed class IntegrationRuntimeSaga : AsyncomniaSagaInstance
     public string? CompletionReason { get; set; }
     public int StartedCount { get; set; }
     public int ProcessedCommands { get; set; }
+    public int StockCost { get; set; }
+    public int Price { get; set; }
+    public int DeliveryCost { get; set; }
+    public int CalculationCompletedCount { get; set; }
+    public int FailingJoinExecutions { get; set; }
+    public Guid FailingJoinOrderId { get; set; }
+    public CompositeEventStatus CalculationStatus { get; set; } = new();
+    public CompositeEventStatus FailingJoinStatus { get; set; } = new();
 }
 
 public sealed class IntegrationRuntimeStateMachine
     : AsyncomniaStateMachine<IntegrationRuntimeSaga>
 {
     public const string ActiveStateName = "Active";
+    public const string ReadyStateName = "Ready";
 
     public IntegrationRuntimeStateMachine()
     {
         var active = State(ActiveStateName);
+        var ready = State(ReadyStateName);
         var started = Event<StartIntegrationOrderSaga>(configuration =>
             configuration.CorrelateById(message => message.SagaId));
         var completed = Event<CompleteIntegrationOrderSaga>(configuration =>
@@ -383,6 +506,26 @@ public sealed class IntegrationRuntimeStateMachine
             configuration.CorrelateById(message => message.SagaId));
         var failed = Event<FailIntegrationOrderSaga>(configuration =>
             configuration.CorrelateById(message => message.SagaId));
+        var stockCalculated = Event<IntegrationStockCalculated>(configuration =>
+            configuration.CorrelateById(message => message.SagaId));
+        var priceCalculated = Event<IntegrationPriceCalculated>(configuration =>
+            configuration.CorrelateById(message => message.SagaId));
+        var deliveryCalculated = Event<IntegrationDeliveryCalculated>(configuration =>
+            configuration.CorrelateById(message => message.SagaId));
+        var failingJoinStarted = Event<IntegrationFailingJoinStarted>(configuration =>
+            configuration.CorrelateById(message => message.SagaId));
+        var failingJoinFinished = Event<IntegrationFailingJoinFinished>(configuration =>
+            configuration.CorrelateById(message => message.SagaId));
+
+        var calculationCompleted = CompositeEvent(
+            saga => saga.CalculationStatus,
+            stockCalculated,
+            priceCalculated,
+            deliveryCalculated);
+        var failingJoinCompleted = CompositeEvent(
+            saga => saga.FailingJoinStatus,
+            failingJoinStarted,
+            failingJoinFinished);
 
         Initially(
             When(started)
@@ -446,7 +589,55 @@ public sealed class IntegrationRuntimeStateMachine
 
                     await probe.WaitAsync(context.CancellationToken);
                     context.State.ProcessedCommands++;
+                }),
+            When(stockCalculated)
+                .Then(context =>
+                    context.State.StockCost = context.Message.Cost),
+            When(priceCalculated)
+                .Then(context =>
+                    context.State.Price = context.Message.Price),
+            When(deliveryCalculated)
+                .Then(context =>
+                    context.State.DeliveryCost = context.Message.Cost),
+            When(calculationCompleted)
+                .Then(context => context.State.CalculationCompletedCount++)
+                .ThenAsync(context =>
+                    context.PublishAsync(
+                        new IntegrationSagaProgressed(
+                            context.State.CorrelationId,
+                            "fork-join-completed")))
+                .TransitionTo(ready),
+            When(failingJoinStarted)
+                .Then(context =>
+                    context.State.FailingJoinOrderId = context.Message.OrderId),
+            When(failingJoinFinished)
+                .Then(context =>
+                    context.State.FailingJoinOrderId = context.Message.OrderId),
+            When(failingJoinCompleted)
+                .ThenAsync(async context =>
+                {
+                    context.State.FailingJoinExecutions++;
+
+                    var unitOfWork = context.Services
+                        .GetRequiredService<IIntegrationUnitOfWork>();
+
+                    await unitOfWork.InsertOrderAsync(
+                        context.State.FailingJoinOrderId,
+                        "Must be rolled back with composite",
+                        context.CancellationToken);
+
+                    await context.PublishAsync(
+                        new IntegrationSagaProgressed(
+                            context.State.CorrelationId,
+                            "composite-must-be-rolled-back"));
+
+                    throw new SagaIntegrationException(
+                        "Simulated composite behavior failure.");
                 }));
+
+        During(
+            ready,
+            When(calculationCompleted));
     }
 }
 
