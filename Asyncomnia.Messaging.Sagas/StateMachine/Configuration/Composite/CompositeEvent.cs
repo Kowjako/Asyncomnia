@@ -34,4 +34,6 @@ internal sealed class CompositeEvent<TSagaInstance> : CompositeEvent where TSaga
 
         return status.TryComplete(eventBit, _completedMask);
     }
+
+    internal bool ContainsEvent(ISagaEvent @event) => _eventBits.ContainsKey(@event);
 }

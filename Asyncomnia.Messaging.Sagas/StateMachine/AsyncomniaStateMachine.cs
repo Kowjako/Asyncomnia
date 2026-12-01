@@ -6,10 +6,16 @@ namespace Asyncomnia.Messaging.Sagas.StateMachine;
 
 public abstract class AsyncomniaStateMachine<TSagaInstance> where TSagaInstance : AsyncomniaSagaInstance
 {
+    // defined states
     private readonly Dictionary<string, State> _states = new();
+
+    // defined events
     private readonly Dictionary<Type, ISagaEvent> _events = new();
     private readonly List<CompositeEvent<TSagaInstance>> _compositeEvents = new();
+
+    // behaviors
     private readonly Dictionary<BehaviorKey, SagaMessageBehaviorConfiguration<TSagaInstance>> _behaviors = new();
+    private readonly Dictionary<CompositeBehaviorKey, SagaCompositeBehaviorConfiguration<TSagaInstance>> _compositeBehaviors = new();
 
     public IReadOnlyList<State> States => _states.Values.ToArray();
     public IReadOnlyList<Type> MessageTypes => _events.Keys.ToArray();
@@ -179,6 +185,34 @@ public abstract class AsyncomniaStateMachine<TSagaInstance> where TSagaInstance 
         return _events.TryGetValue(messageType, out sagaEvent);
     }
 
+    internal bool TryGetCompositeEvents(string currentState, ISagaEvent @event, out IReadOnlyList<(CompositeEvent<TSagaInstance>, SagaCompositeBehaviorConfiguration<TSagaInstance>)> compositeEvents)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(currentState);
+        ArgumentNullException.ThrowIfNull(@event);
+
+        var outputList = new List<(CompositeEvent<TSagaInstance>, SagaCompositeBehaviorConfiguration<TSagaInstance>)>();
+
+        var matchedComposites = _compositeEvents.Where(x => x.ContainsEvent(@event)).ToList();
+
+        if (matchedComposites.Count is 0)
+        {
+            compositeEvents = outputList;
+            return false;
+        }
+
+        foreach (var composite in matchedComposites)
+        {
+            var compositeKey = new CompositeBehaviorKey(currentState, composite);
+            if (_compositeBehaviors.TryGetValue(compositeKey, out var compositeBehavior))
+            {
+                outputList.Add((composite, compositeBehavior));
+            }
+        }
+
+        compositeEvents = outputList;
+        return compositeEvents.Count > 0;
+    }
+
     private void RegisterState(State state)
     {
         if (_states.TryGetValue(state.Name, out var existingState) && existingState is not null)
@@ -216,9 +250,19 @@ public abstract class AsyncomniaStateMachine<TSagaInstance> where TSagaInstance 
                 }
             }
             // Composite events
+            else if (definition is SagaCompositeBehaviorConfiguration<TSagaInstance> compositeBehaviorConfiguration)
+            {
+                var key = new CompositeBehaviorKey(state.Name, compositeBehaviorConfiguration.LinkedEvent);
+                if (!_compositeBehaviors.TryAdd(key, compositeBehaviorConfiguration))
+                {
+                    throw new InvalidOperationException(
+                        $"State machine '{GetType().FullName}' already contains a behavior for type '{compositeBehaviorConfiguration.LinkedEvent.GetType().Name}' in state '{state.Name}'.");
+                }
+            }
             else
             {
-
+                throw new InvalidOperationException(
+                    $"BehaviorConfiguration should be: {typeof(SagaMessageBehaviorConfiguration<TSagaInstance>)} or {typeof(SagaCompositeBehaviorConfiguration<TSagaInstance>)}");
             }
         }
     }
