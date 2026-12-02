@@ -13,10 +13,10 @@ internal sealed class SqlServerSagaCleanupStore(ISqlServerConnectionFactory conn
 
         ;WITH FinalizedSagas AS
         (
-            SELECT TOP (@BatchSize) [SagaType], [CorrelationId]
+            SELECT TOP (@BatchSize) [SagaId]
             FROM {SqlServerSagaDefaults.QualifiedTableName} WITH (UPDLOCK, READPAST, READCOMMITTEDLOCK, ROWLOCK)
             WHERE [CurrentState] = N'Final' AND [UpdatedAt] < @FinalizedBefore
-            ORDER BY [UpdatedAt], [SagaType], [CorrelationId]
+            ORDER BY [UpdatedAt], [SagaId]
         )
         DELETE FROM FinalizedSagas;
 

@@ -3,6 +3,7 @@ using Asyncomnia.Messaging.Configuration;
 using Asyncomnia.Messaging.Handlers;
 using Asyncomnia.Messaging.Inbound;
 using Asyncomnia.Messaging.Sagas.Configuration;
+using Asyncomnia.Messaging.Sagas.Persistence.Definitions;
 using Asyncomnia.Messaging.Sagas.Persistence.Retention;
 using Asyncomnia.Messaging.Sagas.Runtime;
 using Asyncomnia.Messaging.Sagas.StateMachine;
@@ -31,11 +32,18 @@ public static class SagaRegistrationExtensions
         return builder;
     }
 
-    public static AsyncomniaMessagingBuilder RegisterAsyncomniaSaga<TStateMachine, TSagaInstance>(this AsyncomniaMessagingBuilder builder)
+    public static AsyncomniaMessagingBuilder RegisterAsyncomniaSaga<TStateMachine, TSagaInstance>(this AsyncomniaMessagingBuilder builder, string sagaName)
         where TStateMachine : AsyncomniaStateMachine<TSagaInstance>, new()
         where TSagaInstance : AsyncomniaSagaInstance, new()
     {
         ArgumentNullException.ThrowIfNull(builder);
+
+        ValidateSagaName(sagaName);
+
+        if (builder.Services.Any(t => t.ServiceType == typeof(SagaDefinition<TSagaInstance>)))
+        {
+            throw new InvalidOperationException($"Saga definition for instance {typeof(TSagaInstance)} already registered");
+        }
 
         var stateMachine = new TStateMachine();
         var messageTypes = stateMachine.MessageTypes;
@@ -71,6 +79,11 @@ public static class SagaRegistrationExtensions
 
         builder.Services.TryAddScoped<SagaCleanupProcessor>();
         builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, SagaCleanupBackgroundJob>());
+
+        // Register Saga Definition
+        var definition = new SagaDefinition<TSagaInstance>(sagaName);
+        builder.Services.AddSingleton(definition);
+        builder.Services.AddSingleton<ISagaDefinition>(definition);
 
         return builder;
     }
@@ -109,4 +122,24 @@ public static class SagaRegistrationExtensions
             services.TryAddMessageDispatchDescriptor(typedDescriptor);
         }
     }
+
+    private static void ValidateSagaName(string sagaName)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sagaName);
+
+        if (sagaName.Length > 128)
+        {
+            throw new ArgumentException("Saga name can be up to 128 characters", nameof(sagaName));
+        }
+
+        if (!sagaName.All(IsAllowedSagaNameChar))
+        {
+            throw new ArgumentException("Saga name can contain only ASCII lowercase letters, digits, '/', '-', '_', and '.'", nameof(sagaName));
+        }
+    }
+
+    private static bool IsAllowedSagaNameChar(char c) =>
+        char.IsAsciiLetterLower(c) ||
+        char.IsAsciiDigit(c) ||
+        c is '/' or '-' or '_' or '.';
 }
