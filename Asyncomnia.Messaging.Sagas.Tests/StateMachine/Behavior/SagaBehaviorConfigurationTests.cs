@@ -1,5 +1,6 @@
 using Asyncomnia.Messaging.Sagas.StateMachine.Behavior;
 using Asyncomnia.Messaging.Sagas.StateMachine.Configuration;
+using Asyncomnia.Messaging.Sagas.StateMachine.Context;
 using Asyncomnia.Messaging.Sagas.Tests.TestDoubles;
 
 namespace Asyncomnia.Messaging.Sagas.Tests.StateMachine.Behavior;

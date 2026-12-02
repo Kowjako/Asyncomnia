@@ -1,6 +1,7 @@
 using Asyncomnia.Messaging.Sagas.StateMachine;
 using Asyncomnia.Messaging.Sagas.StateMachine.Behavior;
 using Asyncomnia.Messaging.Sagas.StateMachine.Configuration;
+using Asyncomnia.Messaging.Sagas.StateMachine.Configuration.Composite;
 using Asyncomnia.Messaging.Sagas.Persistence;
 
 namespace Asyncomnia.Messaging.Sagas.Tests.TestDoubles;
@@ -8,6 +9,8 @@ namespace Asyncomnia.Messaging.Sagas.Tests.TestDoubles;
 internal sealed record TestEvent(Guid SagaId, string Value = "value") : IEvent;
 
 internal sealed record SecondTestEvent(Guid SagaId) : IEvent;
+
+internal sealed record ThirdTestEvent(Guid SagaId) : IEvent;
 
 internal sealed record TestCommand(Guid SagaId, string Value = "value") : ICommand;
 
@@ -17,6 +20,8 @@ internal sealed class TestSagaInstance : AsyncomniaSagaInstance
 {
     public bool Condition { get; set; }
     public List<string> ExecutedActivities { get; } = [];
+    public CompositeEventStatus CompositeStatus { get; set; } = new();
+    public CompositeEventStatus SecondaryCompositeStatus { get; set; } = new();
 }
 
 internal sealed class TestStateMachine : AsyncomniaStateMachine<TestSagaInstance>
@@ -36,6 +41,19 @@ internal sealed class TestStateMachine : AsyncomniaStateMachine<TestSagaInstance
     public SagaBehaviorConfiguration<TestSagaInstance, TMessage> ConfigureWhen<TMessage>(
         SagaEvent<TMessage> @event)
         where TMessage : class, IMessage
+    {
+        return When(@event);
+    }
+
+    public CompositeEvent ConfigureCompositeEvent(
+        Func<TestSagaInstance, CompositeEventStatus> statusSelector,
+        params ISagaEvent[] events)
+    {
+        return CompositeEvent(statusSelector, events);
+    }
+
+    public SagaCompositeBehaviorConfiguration<TestSagaInstance> ConfigureWhen(
+        CompositeEvent @event)
     {
         return When(@event);
     }

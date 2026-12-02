@@ -1,5 +1,6 @@
 ﻿using Asyncomnia.Messaging.Sagas.Persistence;
 using Asyncomnia.Messaging.Sagas.StateMachine;
+using Asyncomnia.Messaging.Sagas.StateMachine.Behavior;
 
 namespace Asyncomnia.Messaging.Sagas.Runtime;
 
@@ -52,12 +53,38 @@ internal sealed class SagaRuntime<TStateMachine, TSagaInstance>
 			}
 		}
 
-		if (!_stateMachine.TryGetBehavior(instance.CurrentState, message.GetType(), out var behavior) || behavior is null)
-		{
-            throw new InvalidOperationException($"State machine '{typeof(TStateMachine).FullName}' does not define a behavior for message type '{message.GetType().FullName}' in state '{instance.CurrentState}' for saga instance with correlation ID '{correlationId}'.");
+		var currentStateMachineState = instance.CurrentState;
+
+		var hasMessageBehavior = _stateMachine.TryGetBehavior(currentStateMachineState, message.GetType(), out var behavior);
+		var hasCompositeBehavior = _stateMachine.TryGetCompositeBehaviors(currentStateMachineState, sagaEvent, out var compositeEventsBehaviors);
+        
+		if (!hasMessageBehavior && !hasCompositeBehavior)
+        {
+            throw new InvalidOperationException($"State machine '{typeof(TStateMachine).FullName}' does not define a behavior/composite for message type '{message.GetType().FullName}' in state '{currentStateMachineState}' for saga instance with correlation ID '{correlationId}'.");
         }
 
-		await behavior.ExecuteAsync(instance, message, _serviceProvider, token);
-		await _sagaRepository.UpdateAsync(instance, token);
+		if (behavior is not null)
+		{
+            await behavior.ExecuteAsync(instance, message, _serviceProvider, token);
+        }
+
+		if (hasCompositeBehavior)
+		{
+			var compositeBehaviorsToExecute = new List<SagaCompositeBehaviorConfiguration<TSagaInstance>>();
+            foreach (var compositeEventBehavior in compositeEventsBehaviors)
+            {
+                if (compositeEventBehavior.CompositeEvent.TryComplete(instance, sagaEvent))
+                {
+                    compositeBehaviorsToExecute.Add(compositeEventBehavior.Behavior);
+                }
+            }
+
+			foreach (var compositeBehavior in compositeBehaviorsToExecute)
+			{
+				await compositeBehavior.ExecuteAsync(instance, _serviceProvider, token);
+			}
+        }
+
+        await _sagaRepository.UpdateAsync(instance, token);
     }
 }

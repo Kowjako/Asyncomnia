@@ -61,9 +61,13 @@ internal sealed class RabbitMqMessageConsumer(
         }
 
         // RabbitMQ consumer callbacks may run concurrently when dispatcher concurrency
-        // is greater than one (see CreateChannelOptions.consumerDispatchConcurrency)
+        // is greater than 1 (see CreateChannelOptions.consumerDispatchConcurrency)
         // The .NET client requires acknowledgements performed on
         // the same channel to be serialized, so ACK/NACK operations share a per-channel gate.
+
+        // For example we have prefetch: 5, so we can have 5 parallel handlers at the same time over one channel
+        // and we need to ensure when this handlers will be completed and during sending ack, that this operation
+        // is thread safe, because one more time: channel is not thread safe.
         var @lock = _channelLocks.GetOrAdd(channel, _ => new SemaphoreSlim(1, 1));
 
         // pass none token, so when token will throw OperationCancelledException we ensure to send response to broker
