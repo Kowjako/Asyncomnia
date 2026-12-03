@@ -16,6 +16,7 @@ using Asyncomnia.Messaging.Reliability.SqlServer.Sagas;
 using Asyncomnia.Messaging.Reliability.SqlServer.Sagas.Retention;
 using Asyncomnia.Messaging.Reliability.SqlServer.Transactions;
 using Asyncomnia.Messaging.Sagas.Persistence;
+using Asyncomnia.Messaging.Sagas.Persistence.Definitions;
 using Asyncomnia.Messaging.Sagas.Persistence.Retention;
 using Asyncomnia.Messaging.Sagas.StateMachine;
 using Microsoft.Extensions.DependencyInjection;
@@ -85,6 +86,11 @@ public sealed class SqlServerMessagingBuilderExtensionsTests
     public void UseSqlServer_RegistersClosedSagaRepositoryFromOpenGenericRegistration()
     {
         var services = new ServiceCollection();
+        services.AddSingleton<ISagaDefinition<DependencyInjectionTestSaga>>(
+            new SagaDefinition<DependencyInjectionTestSaga>(
+                "tests/dependency-injection",
+                1,
+                []));
         services.AddAsyncomniaMessaging().UseSqlServer(Configure);
         using var provider = services.BuildServiceProvider();
         using var scope = provider.CreateScope();

@@ -1,10 +1,11 @@
 ﻿using Asyncomnia.Messaging.Configuration;
+using Asyncomnia.Messaging.Sagas.Persistence.Definitions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
 namespace Asyncomnia.Messaging.Sagas.Configuration;
 
-internal sealed class SagaOptionsValidator(IServiceProviderIsService services) : IValidateOptions<SagaOptions>
+internal sealed class SagaOptionsValidator(IServiceProviderIsService services, IEnumerable<ISagaDefinition> sagaDefinitions) : IValidateOptions<SagaOptions>
 {
     public ValidateOptionsResult Validate(string? name, SagaOptions options)
     {
@@ -33,6 +34,16 @@ internal sealed class SagaOptionsValidator(IServiceProviderIsService services) :
         if (options.CleanupInterval <= TimeSpan.Zero)
         {
             failures.Add("SagaOptions:CleanupInterval must be greater than zero");
+        }
+
+        var duplicatedNames = sagaDefinitions.GroupBy(x => x.SagaName, StringComparer.Ordinal)
+            .Where(g => g.Count() > 1)
+            .Select(g => g.Key)
+            .ToArray();
+
+        if (duplicatedNames.Any())
+        {
+            failures.Add($"Cannot register sagas with duplicated names: {string.Join(',', duplicatedNames)}");
         }
 
         return failures.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);

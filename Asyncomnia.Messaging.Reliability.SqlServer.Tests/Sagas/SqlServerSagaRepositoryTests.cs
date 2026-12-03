@@ -1,6 +1,7 @@
 using System.Data;
 using Asyncomnia.Messaging.Reliability.SqlServer.Sagas;
 using Asyncomnia.Messaging.Reliability.SqlServer.Tests.TestDoubles;
+using Asyncomnia.Messaging.Sagas.Persistence.Definitions;
 using Asyncomnia.Messaging.Sagas.StateMachine;
 using Microsoft.Data.SqlClient;
 
@@ -9,10 +10,19 @@ namespace Asyncomnia.Messaging.Reliability.SqlServer.Tests.Sagas;
 public sealed class SqlServerSagaRepositoryTests
 {
     [Fact]
+    public void Constructor_WhenSagaDefinitionIsNull_ThrowsArgumentNullException()
+    {
+        var exception = Assert.Throws<ArgumentNullException>(() =>
+            new SqlServerSagaRepository<TestSagaInstance>(null!, new TestUnitOfWork()));
+
+        Assert.Equal("sagaDefinition", exception.ParamName);
+    }
+
+    [Fact]
     public void Constructor_WhenTransactionAccessorIsNull_ThrowsArgumentNullException()
     {
         var exception = Assert.Throws<ArgumentNullException>(() =>
-            new SqlServerSagaRepository<TestSagaInstance>(null!));
+            new SqlServerSagaRepository<TestSagaInstance>(CreateDefinition(), null!));
 
         Assert.Equal("dbTransactionAccessor", exception.ParamName);
     }
@@ -59,7 +69,7 @@ public sealed class SqlServerSagaRepositoryTests
         {
             CurrentTransaction = new TestDbTransaction(null)
         };
-        var repository = new SqlServerSagaRepository<TestSagaInstance>(unitOfWork);
+        var repository = new SqlServerSagaRepository<TestSagaInstance>(CreateDefinition(), unitOfWork);
 
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             repository.GetForUpdateAsync(Guid.NewGuid(), default));
@@ -75,7 +85,7 @@ public sealed class SqlServerSagaRepositoryTests
         {
             CurrentTransaction = new TestDbTransaction(connection)
         };
-        var repository = new SqlServerSagaRepository<TestSagaInstance>(unitOfWork);
+        var repository = new SqlServerSagaRepository<TestSagaInstance>(CreateDefinition(), unitOfWork);
 
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             repository.GetForUpdateAsync(Guid.NewGuid(), default));
@@ -186,7 +196,15 @@ public sealed class SqlServerSagaRepositoryTests
 
     private static SqlServerSagaRepository<TestSagaInstance> CreateRepository()
     {
-        return new SqlServerSagaRepository<TestSagaInstance>(new TestUnitOfWork());
+        return new SqlServerSagaRepository<TestSagaInstance>(CreateDefinition(), new TestUnitOfWork());
+    }
+
+    private static ISagaDefinition<TestSagaInstance> CreateDefinition()
+    {
+        return new SagaDefinition<TestSagaInstance>(
+            "tests/repository",
+            1,
+            []);
     }
 
     private static TestSagaInstance CreateInstance()

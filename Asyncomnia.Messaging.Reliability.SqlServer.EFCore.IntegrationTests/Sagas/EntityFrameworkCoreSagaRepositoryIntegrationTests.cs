@@ -5,6 +5,7 @@ using Asyncomnia.Messaging.Reliability.SqlServer.EFCore.DependencyInjection;
 using Asyncomnia.Messaging.Reliability.SqlServer.EFCore.IntegrationTests.Infrastructure;
 using Asyncomnia.Messaging.Reliability.SqlServer.EFCore.IntegrationTests.TestDoubles;
 using Asyncomnia.Messaging.Sagas.Persistence;
+using Asyncomnia.Messaging.Sagas.Persistence.Definitions;
 using Asyncomnia.Messaging.Sagas.StateMachine;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -123,6 +124,11 @@ public sealed class EntityFrameworkCoreSagaRepositoryIntegrationTests : IAsyncLi
 
         builder.Services.AddDbContext<IntegrationDbContext>(options =>
             options.UseSqlServer(_connectionString));
+        builder.Services.AddSingleton<ISagaDefinition<EntityFrameworkCoreOrderSaga>>(
+            new SagaDefinition<EntityFrameworkCoreOrderSaga>(
+                "tests/ef-core-order",
+                1,
+                []));
 
         builder.Services
             .AddAsyncomniaMessaging()

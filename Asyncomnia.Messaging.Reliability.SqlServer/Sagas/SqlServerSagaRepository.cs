@@ -1,45 +1,50 @@
 ﻿using System.Data;
 using System.Data.Common;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Asyncomnia.Messaging.Reliability.SqlServer.Configuration;
 using Asyncomnia.Messaging.Reliability.SqlServer.Transactions;
 using Asyncomnia.Messaging.Sagas.Persistence;
+using Asyncomnia.Messaging.Sagas.Persistence.Definitions;
 using Asyncomnia.Messaging.Sagas.StateMachine;
 using Microsoft.Data.SqlClient;
 
 namespace Asyncomnia.Messaging.Reliability.SqlServer.Sagas;
 
-internal sealed class SqlServerSagaRepository<TSagaInstance>(IDbTransactionAccessor dbTransactionAccessor) 
+internal sealed class SqlServerSagaRepository<TSagaInstance>(ISagaDefinition<TSagaInstance> sagaDefinition, IDbTransactionAccessor dbTransactionAccessor)
     : ISagaRepository<TSagaInstance> where TSagaInstance : AsyncomniaSagaInstance
 {
     private static readonly JsonSerializerOptions SerializerOptions = new(JsonSerializerDefaults.Web);
-
-    private static readonly string SagaType = ResolveSagaType();
+    private const string SagaIdentityIndexName = "UX_Saga_SagaName_CorrelationId";
 
     private readonly IDbTransactionAccessor _transactionAccessor = dbTransactionAccessor
         ?? throw new ArgumentNullException(nameof(dbTransactionAccessor));
 
+    private readonly ISagaDefinition<TSagaInstance> _sagaDefinition = sagaDefinition
+        ?? throw new ArgumentNullException(nameof(sagaDefinition));
+
     private const string SelectForUpdateSql = $@"
-        SELECT [CurrentState], [DataJson]
+        SELECT [CurrentState], [DataJson], [DataVersion]
         FROM {SqlServerSagaDefaults.QualifiedTableName} WITH (UPDLOCK, ROWLOCK)
-        WHERE [SagaType] = @SagaType AND [CorrelationId] = @CorrelationId";
+        WHERE [SagaName] = @SagaName AND [CorrelationId] = @CorrelationId";
 
     private const string InsertSql = $@"
         INSERT INTO {SqlServerSagaDefaults.QualifiedTableName}
         (
-            [SagaType], [CorrelationId], [CurrentState], [DataJson]
+            [SagaName], [CorrelationId], [CurrentState], [DataJson], [DataVersion]
         )
         VALUES
         (
-            @SagaType, @CorrelationId, @CurrentState, @DataJson
+            @SagaName, @CorrelationId, @CurrentState, @DataJson, @DataVersion
         )";
 
     private const string UpdateSql = $@"
         UPDATE {SqlServerSagaDefaults.QualifiedTableName}
         SET [CurrentState] = @CurrentState,
             [DataJson] = @DataJson,
+            [DataVersion] = @DataVersion,
             [UpdatedAt] = SYSUTCDATETIME()
-        WHERE [SagaType] = @SagaType AND [CorrelationId] = @CorrelationId";
+        WHERE [SagaName] = @SagaName AND [CorrelationId] = @CorrelationId";
 
     public async Task<TSagaInstance?> GetForUpdateAsync(Guid correlationId, CancellationToken token)
     {
@@ -56,7 +61,7 @@ internal sealed class SqlServerSagaRepository<TSagaInstance>(IDbTransactionAcces
         command.CommandText = SelectForUpdateSql;
         command.Transaction = transaction;
 
-        AddParameter(command, "@SagaType", DbType.String, SagaType, 1000);
+        AddParameter(command, "@SagaName", DbType.AnsiString, _sagaDefinition.SagaName, 128);
         AddParameter(command, "@CorrelationId", DbType.Guid, correlationId);
 
         if (command is not DbCommand dbCommand)
@@ -73,13 +78,20 @@ internal sealed class SqlServerSagaRepository<TSagaInstance>(IDbTransactionAcces
 
         var currentState = reader.GetString(0);
         var dataJson = reader.GetString(1);
+        var dataVersion = reader.GetInt32(2);
 
-        var instance = JsonSerializer.Deserialize<TSagaInstance>(dataJson, SerializerOptions)
-            ?? throw new InvalidOperationException($"Could not deserialize saga instance '{SagaType}'.");
+        var node = JsonNode.Parse(dataJson);
+        var data = node as JsonObject ?? throw new InvalidOperationException("Saga payload in database must be a JSON object.");
+        var sagaInstanceSnapshot = new SagaInstanceSnapshot(currentState, data);
+
+        var snapshot = _sagaDefinition.Upcast(sagaInstanceSnapshot, dataVersion);
+
+        var instance = JsonSerializer.Deserialize<TSagaInstance>(snapshot.Data, SerializerOptions)
+            ?? throw new InvalidOperationException($"Could not deserialize saga instance '{_sagaDefinition.SagaName}'.");
 
         // Db saved values are source of truth
         instance.CorrelationId = correlationId;
-        instance.CurrentState = currentState;
+        instance.CurrentState = snapshot.CurrentState;
 
         return instance;
     }
@@ -96,10 +108,11 @@ internal sealed class SqlServerSagaRepository<TSagaInstance>(IDbTransactionAcces
         command.CommandText = InsertSql;
         command.Transaction = transaction;
 
-        AddParameter(command, "@SagaType", DbType.String, SagaType, 1000);
+        AddParameter(command, "@SagaName", DbType.AnsiString, _sagaDefinition.SagaName, 128);
         AddParameter(command, "@CorrelationId", DbType.Guid, instance.CorrelationId);
         AddParameter(command, "@CurrentState", DbType.String, instance.CurrentState, 255);
         AddParameter(command, "@DataJson", DbType.String, dataJson, -1);
+        AddParameter(command, "@DataVersion", DbType.Int32, _sagaDefinition.DataVersion);
 
         if (command is not DbCommand dbCommand)
         {
@@ -111,7 +124,7 @@ internal sealed class SqlServerSagaRepository<TSagaInstance>(IDbTransactionAcces
             await dbCommand.ExecuteNonQueryAsync(token);
             return true;
         }
-        catch (SqlException exception) when (IsSagaPrimaryKeyViolation(exception))
+        catch (SqlException exception) when (IsSagaIdentityViolation(exception))
         {
             return false;
         }
@@ -129,10 +142,11 @@ internal sealed class SqlServerSagaRepository<TSagaInstance>(IDbTransactionAcces
         command.CommandText = UpdateSql;
         command.Transaction = transaction;
 
-        AddParameter(command, "@SagaType", DbType.String, SagaType, 1000);
+        AddParameter(command, "@SagaName", DbType.AnsiString, _sagaDefinition.SagaName, 128);
         AddParameter(command, "@CorrelationId", DbType.Guid, instance.CorrelationId);
         AddParameter(command, "@CurrentState", DbType.String, instance.CurrentState, 255);
         AddParameter(command, "@DataJson", DbType.String, dataJson, -1);
+        AddParameter(command, "@DataVersion", DbType.Int32, _sagaDefinition.DataVersion);
 
         if (command is not DbCommand dbCommand)
         {
@@ -142,7 +156,7 @@ internal sealed class SqlServerSagaRepository<TSagaInstance>(IDbTransactionAcces
         var affectedRows = await dbCommand.ExecuteNonQueryAsync(token);
         if (affectedRows != 1)
         {
-            throw new InvalidOperationException($"Saga instance '{SagaType}' with correlation ID '{instance.CorrelationId}' does not exist.");
+            throw new InvalidOperationException($"Saga instance '{_sagaDefinition.SagaName}' with correlation ID '{instance.CorrelationId}' does not exist.");
         }
     }
 
@@ -160,19 +174,6 @@ internal sealed class SqlServerSagaRepository<TSagaInstance>(IDbTransactionAcces
         }
 
         return (connection, transaction);
-    }
-
-    private static string ResolveSagaType()
-    {
-        var type = typeof(TSagaInstance);
-
-        var typeName = type.FullName
-            ?? throw new InvalidOperationException($"Saga type '{type}' does not have a full name.");
-
-        var assemblyName = type.Assembly.GetName().Name
-            ?? throw new InvalidOperationException($"Saga type '{type}' does not have an assembly name.");
-
-        return $"{typeName}, {assemblyName}";
     }
 
     private static void AddParameter(IDbCommand command, string name, DbType type, object value, int? size = null)
@@ -205,9 +206,9 @@ internal sealed class SqlServerSagaRepository<TSagaInstance>(IDbTransactionAcces
         }
     }
 
-    private static bool IsSagaPrimaryKeyViolation(SqlException exception)
+    private static bool IsSagaIdentityViolation(SqlException exception)
     {
-        return exception.Number == 2627 &&
-               exception.Message.Contains("PK_Saga", StringComparison.OrdinalIgnoreCase);
+        return exception.Number is 2601 or 2627 &&
+               exception.Message.Contains(SagaIdentityIndexName, StringComparison.OrdinalIgnoreCase);
     }
 }
