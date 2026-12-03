@@ -32,7 +32,8 @@ public static class SagaRegistrationExtensions
         return builder;
     }
 
-    public static AsyncomniaMessagingBuilder RegisterAsyncomniaSaga<TStateMachine, TSagaInstance>(this AsyncomniaMessagingBuilder builder, string sagaName)
+    public static AsyncomniaMessagingBuilder RegisterAsyncomniaSaga<TStateMachine, TSagaInstance>(this AsyncomniaMessagingBuilder builder, string sagaName, 
+        Action<SagaDefinitionConfiguration<TSagaInstance>>? definitionConfiguration = null)
         where TStateMachine : AsyncomniaStateMachine<TSagaInstance>, new()
         where TSagaInstance : AsyncomniaSagaInstance, new()
     {
@@ -81,9 +82,16 @@ public static class SagaRegistrationExtensions
         builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, SagaCleanupBackgroundJob>());
 
         // Register Saga Definition
-        var definition = new SagaDefinition<TSagaInstance>(sagaName);
-        builder.Services.AddSingleton(definition);
-        builder.Services.AddSingleton<ISagaDefinition>(definition);
+        builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<SagaOptions>, SagaDefinitionValidator<TSagaInstance>>());
+
+        var configuration = new SagaDefinitionConfiguration<TSagaInstance>(builder.Services);
+        definitionConfiguration?.Invoke(configuration);
+
+        builder.Services.AddSingleton(sp => new SagaDefinition<TSagaInstance>(sagaName, configuration.DataVersion,
+            sp.GetServices<ISagaUpcaster<TSagaInstance>>()));
+
+        builder.Services.AddSingleton<ISagaDefinition<TSagaInstance>>(sp => sp.GetRequiredService<SagaDefinition<TSagaInstance>>());
+        builder.Services.AddSingleton<ISagaDefinition>(sp => sp.GetRequiredService<SagaDefinition<TSagaInstance>>());
 
         return builder;
     }

@@ -1,6 +1,7 @@
 ﻿using System.Data;
 using System.Data.Common;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Asyncomnia.Messaging.Reliability.SqlServer.Configuration;
 using Asyncomnia.Messaging.Reliability.SqlServer.Transactions;
 using Asyncomnia.Messaging.Sagas.Persistence;
@@ -10,7 +11,7 @@ using Microsoft.Data.SqlClient;
 
 namespace Asyncomnia.Messaging.Reliability.SqlServer.Sagas;
 
-internal sealed class SqlServerSagaRepository<TSagaInstance>(SagaDefinition<TSagaInstance> sagaDefinition, IDbTransactionAccessor dbTransactionAccessor)
+internal sealed class SqlServerSagaRepository<TSagaInstance>(ISagaDefinition<TSagaInstance> sagaDefinition, IDbTransactionAccessor dbTransactionAccessor)
     : ISagaRepository<TSagaInstance> where TSagaInstance : AsyncomniaSagaInstance
 {
     private static readonly JsonSerializerOptions SerializerOptions = new(JsonSerializerDefaults.Web);
@@ -19,7 +20,7 @@ internal sealed class SqlServerSagaRepository<TSagaInstance>(SagaDefinition<TSag
     private readonly IDbTransactionAccessor _transactionAccessor = dbTransactionAccessor
         ?? throw new ArgumentNullException(nameof(dbTransactionAccessor));
 
-    private readonly SagaDefinition<TSagaInstance> _sagaDefinition = sagaDefinition
+    private readonly ISagaDefinition<TSagaInstance> _sagaDefinition = sagaDefinition
         ?? throw new ArgumentNullException(nameof(sagaDefinition));
 
     private const string SelectForUpdateSql = $@"
@@ -79,14 +80,18 @@ internal sealed class SqlServerSagaRepository<TSagaInstance>(SagaDefinition<TSag
         var dataJson = reader.GetString(1);
         var dataVersion = reader.GetInt32(2);
 
-        ValidateDataVersion(dataVersion);
+        var node = JsonNode.Parse(dataJson);
+        var data = node as JsonObject ?? throw new InvalidOperationException("Saga payload in database must be a JSON object.");
+        var sagaInstanceSnapshot = new SagaInstanceSnapshot(currentState, data);
 
-        var instance = JsonSerializer.Deserialize<TSagaInstance>(dataJson, SerializerOptions)
+        var snapshot = _sagaDefinition.Upcast(sagaInstanceSnapshot, dataVersion);
+
+        var instance = JsonSerializer.Deserialize<TSagaInstance>(snapshot.Data, SerializerOptions)
             ?? throw new InvalidOperationException($"Could not deserialize saga instance '{_sagaDefinition.SagaName}'.");
 
         // Db saved values are source of truth
         instance.CorrelationId = correlationId;
-        instance.CurrentState = currentState;
+        instance.CurrentState = snapshot.CurrentState;
 
         return instance;
     }
@@ -198,19 +203,6 @@ internal sealed class SqlServerSagaRepository<TSagaInstance>(SagaDefinition<TSag
         if (string.IsNullOrWhiteSpace(instance.CurrentState))
         {
             throw new ArgumentException("Saga instance current state cannot be empty.", nameof(instance));
-        }
-    }
-
-    private void ValidateDataVersion(int dataVersion)
-    {
-        if (dataVersion > _sagaDefinition.DataVersion)
-        {
-            throw new InvalidOperationException($"Saga '{_sagaDefinition.SagaName}' snapshot version '{dataVersion}' is newer than the supported version '{_sagaDefinition.DataVersion}'. Downgrading saga data is not supported.");
-        }
-
-        if (dataVersion < _sagaDefinition.DataVersion)
-        {
-            throw new InvalidOperationException($"Saga '{_sagaDefinition.SagaName}' snapshot version '{dataVersion}' requires upcasting to version '{_sagaDefinition.DataVersion}', but saga upcasting is not configured yet.");
         }
     }
 
