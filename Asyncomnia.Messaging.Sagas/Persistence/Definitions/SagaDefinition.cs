@@ -7,7 +7,6 @@ public interface ISagaDefinition
     string SagaName { get; }
     int DataVersion { get; }
 }
-
 public interface ISagaDefinition<TSagaInstance> : ISagaDefinition where TSagaInstance : AsyncomniaSagaInstance
 {
     SagaInstanceSnapshot Upcast(SagaInstanceSnapshot snapshot, int storedVersion);

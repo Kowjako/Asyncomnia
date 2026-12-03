@@ -190,7 +190,7 @@ public sealed class SqlServerSagaCleanupIntegrationTests : IAsyncLifetime
         const string sql = """
             INSERT INTO [asyncomnia].[Saga]
             (
-                [SagaType],
+                [SagaName],
                 [CorrelationId],
                 [CurrentState],
                 [DataJson],
@@ -199,7 +199,7 @@ public sealed class SqlServerSagaCleanupIntegrationTests : IAsyncLifetime
             )
             VALUES
             (
-                @SagaType,
+                @SagaName,
                 @CorrelationId,
                 @CurrentState,
                 N'{}',
@@ -251,7 +251,7 @@ public sealed class SqlServerSagaCleanupIntegrationTests : IAsyncLifetime
         DateTimeOffset updatedAt)
     {
         return new SagaCleanupRow(
-            $"Tests.Saga{Guid.NewGuid():N}, Tests",
+            $"tests/cleanup/{Guid.NewGuid():N}",
             Guid.NewGuid(),
             currentState,
             updatedAt.AddDays(-1),
@@ -259,7 +259,7 @@ public sealed class SqlServerSagaCleanupIntegrationTests : IAsyncLifetime
     }
 
     private sealed record SagaCleanupRow(
-        string SagaType,
+        string SagaName,
         Guid CorrelationId,
         string CurrentState,
         DateTimeOffset CreatedAt,

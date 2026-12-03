@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Asyncomnia.Messaging.Configuration;
 using Asyncomnia.Messaging.DependencyInjection;
 using Asyncomnia.Messaging.Handlers;
@@ -5,6 +6,7 @@ using Asyncomnia.Messaging.Inbound;
 using Asyncomnia.Messaging.Sagas.Configuration;
 using Asyncomnia.Messaging.Sagas.DependencyInjection;
 using Asyncomnia.Messaging.Sagas.Persistence;
+using Asyncomnia.Messaging.Sagas.Persistence.Definitions;
 using Asyncomnia.Messaging.Sagas.Persistence.Retention;
 using Asyncomnia.Messaging.Sagas.Runtime;
 using Asyncomnia.Messaging.Sagas.StateMachine;
@@ -17,13 +19,15 @@ namespace Asyncomnia.Messaging.Sagas.Tests.DependencyInjection;
 
 public sealed class SagaRegistrationExtensionsTests
 {
+    private const string SagaName = "tests/registration";
+
     [Fact]
     public void RegisterAsyncomniaSaga_WhenBuilderIsNull_ThrowsArgumentNullException()
     {
         AsyncomniaMessagingBuilder builder = null!;
 
         var exception = Assert.Throws<ArgumentNullException>(() =>
-            builder.RegisterAsyncomniaSaga<RegistrationStateMachine, TestSagaInstance>());
+            builder.RegisterAsyncomniaSaga<RegistrationStateMachine, TestSagaInstance>(SagaName));
 
         Assert.Equal("builder", exception.ParamName);
     }
@@ -34,7 +38,7 @@ public sealed class SagaRegistrationExtensionsTests
         var services = new ServiceCollection();
         var builder = services.AddAsyncomniaMessaging();
 
-        var returnedBuilder = builder.RegisterAsyncomniaSaga<RegistrationStateMachine, TestSagaInstance>();
+        var returnedBuilder = builder.RegisterAsyncomniaSaga<RegistrationStateMachine, TestSagaInstance>(SagaName);
 
         Assert.Same(builder, returnedBuilder);
 
@@ -56,7 +60,7 @@ public sealed class SagaRegistrationExtensionsTests
         var services = new ServiceCollection();
         var builder = services.AddAsyncomniaMessaging();
 
-        builder.RegisterAsyncomniaSaga<RegistrationStateMachine, TestSagaInstance>();
+        builder.RegisterAsyncomniaSaga<RegistrationStateMachine, TestSagaInstance>(SagaName);
 
         var eventHandlerRegistration = Assert.Single(
             services,
@@ -83,7 +87,7 @@ public sealed class SagaRegistrationExtensionsTests
             new StubSagaRepository<TestSagaInstance>());
         services
             .AddAsyncomniaMessaging()
-            .RegisterAsyncomniaSaga<RegistrationStateMachine, TestSagaInstance>();
+            .RegisterAsyncomniaSaga<RegistrationStateMachine, TestSagaInstance>(SagaName);
         using var provider = services.BuildServiceProvider();
         using var firstScope = provider.CreateScope();
         using var secondScope = provider.CreateScope();
@@ -109,7 +113,7 @@ public sealed class SagaRegistrationExtensionsTests
         var services = new ServiceCollection();
         services
             .AddAsyncomniaMessaging()
-            .RegisterAsyncomniaSaga<RegistrationStateMachine, TestSagaInstance>();
+            .RegisterAsyncomniaSaga<RegistrationStateMachine, TestSagaInstance>(SagaName);
 
         using var provider = services.BuildServiceProvider();
         var catalog = provider.GetRequiredService<IMessageHandlerCatalog>();
@@ -124,7 +128,7 @@ public sealed class SagaRegistrationExtensionsTests
         var services = new ServiceCollection();
         var builder = services.AddAsyncomniaMessaging();
 
-        builder.RegisterAsyncomniaSaga<RegistrationStateMachine, TestSagaInstance>();
+        builder.RegisterAsyncomniaSaga<RegistrationStateMachine, TestSagaInstance>(SagaName);
 
         var descriptors = services
             .Where(descriptor => descriptor.ServiceType == typeof(MessageDispatchDescriptor))
@@ -137,36 +141,19 @@ public sealed class SagaRegistrationExtensionsTests
     }
 
     [Fact]
-    public void RegisterAsyncomniaSaga_CalledTwice_DoesNotDuplicateHandlersOrMetadata()
+    public void RegisterAsyncomniaSaga_CalledTwiceForSameInstanceType_ThrowsWithoutAdditionalRegistrations()
     {
         var services = new ServiceCollection();
         var builder = services.AddAsyncomniaMessaging();
 
-        builder.RegisterAsyncomniaSaga<RegistrationStateMachine, TestSagaInstance>();
-        builder.RegisterAsyncomniaSaga<RegistrationStateMachine, TestSagaInstance>();
+        builder.RegisterAsyncomniaSaga<RegistrationStateMachine, TestSagaInstance>(SagaName);
+        var descriptorCount = services.Count;
 
-        Assert.Single(
-            services,
-            descriptor => descriptor.ServiceType == typeof(IEventHandler<TestEvent>));
-        Assert.Single(
-            services,
-            descriptor => descriptor.ServiceType == typeof(ICommandHandler<TestCommand>));
-        Assert.Equal(
-            2,
-            services.Count(descriptor => descriptor.ServiceType == typeof(MessageHandlerRegistration)));
-        Assert.Equal(
-            2,
-            services.Count(descriptor => descriptor.ServiceType == typeof(MessageDispatchDescriptor)));
-        Assert.Single(
-            services,
-            descriptor => descriptor.ServiceType == typeof(IValidateOptions<SagaOptions>));
-        Assert.Single(
-            services,
-            descriptor => descriptor.ServiceType == typeof(SagaCleanupProcessor));
-        Assert.Single(
-            services,
-            descriptor => descriptor.ServiceType == typeof(IHostedService) &&
-                descriptor.ImplementationType == typeof(SagaCleanupBackgroundJob));
+        var exception = Assert.Throws<InvalidOperationException>(() =>
+            builder.RegisterAsyncomniaSaga<RegistrationStateMachine, TestSagaInstance>("tests/other-name"));
+
+        Assert.Contains(typeof(TestSagaInstance).ToString(), exception.Message);
+        Assert.Equal(descriptorCount, services.Count);
     }
 
     [Fact]
@@ -175,8 +162,8 @@ public sealed class SagaRegistrationExtensionsTests
         var services = new ServiceCollection();
         var builder = services.AddAsyncomniaMessaging();
 
-        builder.RegisterAsyncomniaSaga<RegistrationStateMachine, TestSagaInstance>();
-        builder.RegisterAsyncomniaSaga<SecondEventStateMachine, SecondSagaInstance>();
+        builder.RegisterAsyncomniaSaga<RegistrationStateMachine, TestSagaInstance>(SagaName);
+        builder.RegisterAsyncomniaSaga<SecondEventStateMachine, SecondSagaInstance>("tests/second");
 
         Assert.Equal(
             2,
@@ -192,13 +179,116 @@ public sealed class SagaRegistrationExtensionsTests
     }
 
     [Fact]
+    public void RegisterAsyncomniaSaga_RegistersDefinitionUnderBothContractsAndResolvesUpcasterDependencies()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton(new UpcasterDependency("dependency-value"));
+        var builder = services.AddAsyncomniaMessaging();
+
+        builder.RegisterAsyncomniaSaga<RegistrationStateMachine, TestSagaInstance>(
+            SagaName,
+            configuration =>
+            {
+                configuration.DataVersion = 2;
+                configuration.AddUpcaster<DependencyUpcaster>();
+            });
+        using var provider = services.BuildServiceProvider();
+
+        var genericDefinition = provider.GetRequiredService<ISagaDefinition<TestSagaInstance>>();
+        var globalDefinition = Assert.Single(provider.GetServices<ISagaDefinition>());
+        var snapshot = genericDefinition.Upcast(
+            new SagaInstanceSnapshot("Initial", new JsonObject()),
+            1);
+
+        Assert.Same(genericDefinition, globalDefinition);
+        Assert.Equal(SagaName, genericDefinition.SagaName);
+        Assert.Equal(2, genericDefinition.DataVersion);
+        Assert.Equal("dependency-value", snapshot.Data["dependency"]?.GetValue<string>());
+    }
+
+    [Fact]
+    public void RegisterAsyncomniaSaga_WhenDifferentSagaTypesUseSameName_StartupValidationFails()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<InboxFeatureRegistration>();
+        services.AddSingleton<OutboxFeatureRegistration>();
+        var builder = services.AddAsyncomniaMessaging();
+        builder.RegisterAsyncomniaSaga<RegistrationStateMachine, TestSagaInstance>(SagaName);
+        builder.RegisterAsyncomniaSaga<SecondEventStateMachine, SecondSagaInstance>(SagaName);
+        using var provider = services.BuildServiceProvider();
+
+        var exception = Assert.Throws<OptionsValidationException>(() =>
+            provider.GetRequiredService<IStartupValidator>().Validate());
+
+        var failure = Assert.Single(exception.Failures);
+        Assert.Contains(SagaName, failure);
+        Assert.Contains("duplicated names", failure);
+    }
+
+    [Fact]
+    public void RegisterAsyncomniaSaga_WhenUpcasterChainContainsGap_StartupValidationFails()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<InboxFeatureRegistration>();
+        services.AddSingleton<OutboxFeatureRegistration>();
+        services
+            .AddAsyncomniaMessaging()
+            .RegisterAsyncomniaSaga<RegistrationStateMachine, TestSagaInstance>(
+                SagaName,
+                configuration =>
+                {
+                    configuration.DataVersion = 3;
+                    configuration.AddUpcaster<PassThroughV1Upcaster>();
+                });
+        using var provider = services.BuildServiceProvider();
+
+        var exception = Assert.Throws<OptionsValidationException>(() =>
+            provider.GetRequiredService<IStartupValidator>().Validate());
+
+        Assert.Contains(exception.Failures, failure =>
+            failure.Contains("missing upcasters") && failure.Contains("2"));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(" ")]
+    [InlineData("Orders/submission")]
+    [InlineData("orders submission")]
+    [InlineData("orders@submission")]
+    public void RegisterAsyncomniaSaga_WhenSagaNameIsInvalid_ThrowsWithoutChangingServices(
+        string sagaName)
+    {
+        var services = new ServiceCollection();
+        var builder = new AsyncomniaMessagingBuilder(services);
+
+        var exception = Assert.Throws<ArgumentException>(() =>
+            builder.RegisterAsyncomniaSaga<RegistrationStateMachine, TestSagaInstance>(sagaName));
+
+        Assert.Equal("sagaName", exception.ParamName);
+        Assert.Empty(services);
+    }
+
+    [Fact]
+    public void RegisterAsyncomniaSaga_WhenSagaNameIsTooLong_ThrowsWithoutChangingServices()
+    {
+        var services = new ServiceCollection();
+        var builder = new AsyncomniaMessagingBuilder(services);
+
+        var exception = Assert.Throws<ArgumentException>(() =>
+            builder.RegisterAsyncomniaSaga<RegistrationStateMachine, TestSagaInstance>(new string('a', 129)));
+
+        Assert.Equal("sagaName", exception.ParamName);
+        Assert.Empty(services);
+    }
+
+    [Fact]
     public void RegisterAsyncomniaSaga_WhenMessageImplementsEventAndCommand_ThrowsWithoutChangingServices()
     {
         var services = new ServiceCollection();
         var builder = new AsyncomniaMessagingBuilder(services);
 
         var exception = Assert.Throws<InvalidOperationException>(() =>
-            builder.RegisterAsyncomniaSaga<ConflictingMessageStateMachine, TestSagaInstance>());
+            builder.RegisterAsyncomniaSaga<ConflictingMessageStateMachine, TestSagaInstance>(SagaName));
 
         Assert.Contains(typeof(ConflictingMessageStateMachine).FullName!, exception.Message);
         Assert.Contains(typeof(ConflictingMessage).FullName!, exception.Message);
@@ -213,7 +303,7 @@ public sealed class SagaRegistrationExtensionsTests
         var builder = new AsyncomniaMessagingBuilder(services);
 
         var exception = Assert.Throws<InvalidOperationException>(() =>
-            builder.RegisterAsyncomniaSaga<UnsupportedMessageStateMachine, TestSagaInstance>());
+            builder.RegisterAsyncomniaSaga<UnsupportedMessageStateMachine, TestSagaInstance>(SagaName));
 
         Assert.Contains(typeof(UnsupportedMessageStateMachine).FullName!, exception.Message);
         Assert.Contains(typeof(UnsupportedMessage).FullName!, exception.Message);
@@ -235,6 +325,39 @@ public sealed class SagaRegistrationExtensionsTests
     }
 
     private sealed class SecondSagaInstance : AsyncomniaSagaInstance;
+
+    internal sealed record UpcasterDependency(string Value);
+
+    internal sealed class DependencyUpcaster : ISagaUpcaster<TestSagaInstance>
+    {
+        private readonly UpcasterDependency _dependency;
+
+        public DependencyUpcaster(UpcasterDependency dependency)
+        {
+            _dependency = dependency;
+        }
+
+        public int FromVersion => 1;
+
+        public SagaInstanceSnapshot Upcast(SagaInstanceSnapshot snapshot)
+        {
+            snapshot.Data["dependency"] = _dependency.Value;
+            return snapshot;
+        }
+    }
+
+    internal sealed class PassThroughV1Upcaster : ISagaUpcaster<TestSagaInstance>
+    {
+        public PassThroughV1Upcaster()
+        { }
+
+        public int FromVersion => 1;
+
+        public SagaInstanceSnapshot Upcast(SagaInstanceSnapshot snapshot)
+        {
+            return snapshot;
+        }
+    }
 
     private sealed class SecondEventStateMachine : AsyncomniaStateMachine<SecondSagaInstance>
     {

@@ -5,7 +5,7 @@ namespace Asyncomnia.Messaging.Sagas.Persistence.Definitions;
 
 public record SagaInstanceSnapshot(string CurrentState, JsonObject Data);
 
-public interface ISagaUpcaster<TSagaInstance> where TSagaInstance: AsyncomniaSagaInstance
+public interface ISagaUpcaster<TSagaInstance> where TSagaInstance : AsyncomniaSagaInstance
 {
     int FromVersion { get; }
 

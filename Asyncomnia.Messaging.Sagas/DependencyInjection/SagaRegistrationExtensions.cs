@@ -32,7 +32,7 @@ public static class SagaRegistrationExtensions
         return builder;
     }
 
-    public static AsyncomniaMessagingBuilder RegisterAsyncomniaSaga<TStateMachine, TSagaInstance>(this AsyncomniaMessagingBuilder builder, string sagaName, 
+    public static AsyncomniaMessagingBuilder RegisterAsyncomniaSaga<TStateMachine, TSagaInstance>(this AsyncomniaMessagingBuilder builder, string sagaName,
         Action<SagaDefinitionConfiguration<TSagaInstance>>? definitionConfiguration = null)
         where TStateMachine : AsyncomniaStateMachine<TSagaInstance>, new()
         where TSagaInstance : AsyncomniaSagaInstance, new()

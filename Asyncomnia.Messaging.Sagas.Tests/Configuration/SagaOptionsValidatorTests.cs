@@ -1,6 +1,7 @@
 using Asyncomnia.Messaging.Configuration;
 using Asyncomnia.Messaging.Sagas.Configuration;
 using Asyncomnia.Messaging.Sagas.DependencyInjection;
+using Asyncomnia.Messaging.Sagas.Persistence.Definitions;
 using Asyncomnia.Messaging.Sagas.StateMachine;
 using Asyncomnia.Messaging.Sagas.Tests.TestDoubles;
 using Microsoft.Extensions.DependencyInjection;
@@ -13,7 +14,7 @@ public sealed class SagaOptionsValidatorTests
     [Fact]
     public void Validate_WithoutInboxAndOutbox_ReturnsBothFailures()
     {
-        var validator = new SagaOptionsValidator(new StubServiceProviderIsService());
+        var validator = new SagaOptionsValidator(new StubServiceProviderIsService(), []);
 
         var result = validator.Validate(null, new SagaOptions());
 
@@ -27,7 +28,7 @@ public sealed class SagaOptionsValidatorTests
     public void Validate_WithOnlyInbox_ReturnsOutboxFailure()
     {
         var services = new StubServiceProviderIsService(typeof(InboxFeatureRegistration));
-        var validator = new SagaOptionsValidator(services);
+        var validator = new SagaOptionsValidator(services, []);
 
         var result = validator.Validate(null, new SagaOptions());
 
@@ -40,7 +41,7 @@ public sealed class SagaOptionsValidatorTests
     public void Validate_WithOnlyOutbox_ReturnsInboxFailure()
     {
         var services = new StubServiceProviderIsService(typeof(OutboxFeatureRegistration));
-        var validator = new SagaOptionsValidator(services);
+        var validator = new SagaOptionsValidator(services, []);
 
         var result = validator.Validate(null, new SagaOptions());
 
@@ -55,7 +56,7 @@ public sealed class SagaOptionsValidatorTests
         var services = new StubServiceProviderIsService(
             typeof(InboxFeatureRegistration),
             typeof(OutboxFeatureRegistration));
-        var validator = new SagaOptionsValidator(services);
+        var validator = new SagaOptionsValidator(services, []);
 
         var result = validator.Validate(null, new SagaOptions());
 
@@ -114,11 +115,32 @@ public sealed class SagaOptionsValidatorTests
     }
 
     [Fact]
+    public void Validate_WhenDifferentSagaTypesUseSameName_ReturnsFailure()
+    {
+        var services = new StubServiceProviderIsService(
+            typeof(InboxFeatureRegistration),
+            typeof(OutboxFeatureRegistration));
+        ISagaDefinition[] definitions =
+        [
+            new StubSagaDefinition("orders/submission"),
+            new StubSagaDefinition("orders/submission")
+        ];
+        var validator = new SagaOptionsValidator(services, definitions);
+
+        var result = validator.Validate(null, new SagaOptions());
+
+        Assert.True(result.Failed);
+        var failure = Assert.Single(result.Failures);
+        Assert.Contains("orders/submission", failure);
+        Assert.Contains("duplicated names", failure);
+    }
+
+    [Fact]
     public void RegisteredSaga_WithoutInboxAndOutbox_StartupValidationThrowsOptionsValidationException()
     {
         var services = new ServiceCollection();
         new AsyncomniaMessagingBuilder(services)
-            .RegisterAsyncomniaSaga<MinimalStateMachine, TestSagaInstance>();
+            .RegisterAsyncomniaSaga<MinimalStateMachine, TestSagaInstance>("tests/minimal");
         using var provider = services.BuildServiceProvider();
         var startupValidator = provider.GetRequiredService<IStartupValidator>();
 
@@ -137,7 +159,7 @@ public sealed class SagaOptionsValidatorTests
         services.AddSingleton<InboxFeatureRegistration>();
         services.AddSingleton<OutboxFeatureRegistration>();
         new AsyncomniaMessagingBuilder(services)
-            .RegisterAsyncomniaSaga<MinimalStateMachine, TestSagaInstance>();
+            .RegisterAsyncomniaSaga<MinimalStateMachine, TestSagaInstance>("tests/minimal");
         using var provider = services.BuildServiceProvider();
         var startupValidator = provider.GetRequiredService<IStartupValidator>();
 
@@ -162,7 +184,13 @@ public sealed class SagaOptionsValidatorTests
         return new SagaOptionsValidator(
             new StubServiceProviderIsService(
                 typeof(InboxFeatureRegistration),
-                typeof(OutboxFeatureRegistration)));
+                typeof(OutboxFeatureRegistration)),
+            []);
+    }
+
+    private sealed record StubSagaDefinition(string SagaName) : ISagaDefinition
+    {
+        public int DataVersion => 1;
     }
 
     private sealed class MinimalStateMachine : AsyncomniaStateMachine<TestSagaInstance>

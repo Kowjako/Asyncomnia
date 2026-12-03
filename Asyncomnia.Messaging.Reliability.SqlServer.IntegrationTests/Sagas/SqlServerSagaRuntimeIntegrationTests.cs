@@ -288,7 +288,7 @@ public sealed class SqlServerSagaRuntimeIntegrationTests : IAsyncLifetime
 
         builder.Services
             .AddAsyncomniaMessaging()
-            .RegisterAsyncomniaSaga<IntegrationRuntimeStateMachine, IntegrationRuntimeSaga>()
+            .RegisterAsyncomniaSaga<IntegrationRuntimeStateMachine, IntegrationRuntimeSaga>("tests/runtime")
             .UseSqlServer(sql =>
             {
                 sql.UseConnectionString(_connectionString);
