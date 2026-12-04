@@ -1,4 +1,4 @@
-﻿using Asyncomnia.Messaging.RabbitMQ.Configuration;
+﻿using Asyncomnia.Messaging.RabbitMQ;
 using Asyncomnia.Messaging.RabbitMQ.Consumer.Retry;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;

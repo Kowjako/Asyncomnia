@@ -1,5 +1,4 @@
-﻿using Asyncomnia.Messaging.Configuration;
-using Asyncomnia.Messaging.Handlers;
+﻿using Asyncomnia.Messaging.Handlers;
 using Asyncomnia.Messaging.Inbound;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;

@@ -1,5 +1,5 @@
 ﻿using System.Text;
-using Asyncomnia.Messaging.RabbitMQ.Configuration;
+using Asyncomnia.Messaging.RabbitMQ;
 using Asyncomnia.Messaging.RabbitMQ.Infrastructure.Amqp.Publishing;
 using Microsoft.Extensions.Options;
 using RabbitMQ.Client;

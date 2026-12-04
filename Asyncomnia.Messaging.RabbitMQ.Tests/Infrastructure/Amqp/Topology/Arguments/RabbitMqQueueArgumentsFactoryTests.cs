@@ -1,4 +1,4 @@
-using Asyncomnia.Messaging.RabbitMQ.Configuration;
+using Asyncomnia.Messaging.RabbitMQ;
 using Asyncomnia.Messaging.RabbitMQ.Infrastructure.Amqp.Topology.Arguments;
 
 namespace Asyncomnia.Messaging.RabbitMQ.Tests.Infrastructure.Amqp.Topology.Arguments;

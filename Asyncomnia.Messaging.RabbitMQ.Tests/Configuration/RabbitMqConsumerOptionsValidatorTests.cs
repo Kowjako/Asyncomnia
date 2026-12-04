@@ -1,4 +1,4 @@
-using Asyncomnia.Messaging.RabbitMQ.Configuration;
+using Asyncomnia.Messaging.RabbitMQ;
 
 namespace Asyncomnia.Messaging.RabbitMQ.Tests.Configuration;
 

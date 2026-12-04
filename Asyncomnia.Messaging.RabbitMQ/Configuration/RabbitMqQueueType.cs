@@ -1,4 +1,4 @@
-﻿namespace Asyncomnia.Messaging.RabbitMQ.Configuration;
+﻿namespace Asyncomnia.Messaging.RabbitMQ;
 
 public enum RabbitMqQueueType
 {

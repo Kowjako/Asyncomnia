@@ -4,7 +4,7 @@ namespace Asyncomnia.Messaging.RabbitMQ.IntegrationTests.Infrastructure;
 
 public sealed class RabbitMqContainerFixture : IAsyncLifetime
 {
-    private readonly RabbitMqContainer _container = new RabbitMqBuilder("rabbitmq:4.1.8-management-alpine").Build();
+    private readonly RabbitMqContainer _container = new Testcontainers.RabbitMq.RabbitMqBuilder("rabbitmq:4.1.8-management-alpine").Build();
 
     public string ConnectionString => _container.GetConnectionString();
 

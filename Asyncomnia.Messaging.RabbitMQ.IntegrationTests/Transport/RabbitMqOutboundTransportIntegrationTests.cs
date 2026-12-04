@@ -1,7 +1,6 @@
 using System.Text.Json;
 using Asyncomnia.Messaging.DependencyInjection;
-using Asyncomnia.Messaging.RabbitMQ.Configuration;
-using Asyncomnia.Messaging.RabbitMQ.DependencyInjection;
+using Asyncomnia.Messaging.RabbitMQ;
 using Asyncomnia.Messaging.RabbitMQ.Infrastructure.Amqp.Topology;
 using Asyncomnia.Messaging.RabbitMQ.Infrastructure.Amqp.Topology.Arguments;
 using Asyncomnia.Messaging.RabbitMQ.IntegrationTests.Infrastructure;

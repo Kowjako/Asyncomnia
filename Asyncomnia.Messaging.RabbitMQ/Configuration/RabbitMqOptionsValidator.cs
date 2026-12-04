@@ -1,6 +1,6 @@
 ﻿using Microsoft.Extensions.Options;
 
-namespace Asyncomnia.Messaging.RabbitMQ.Configuration;
+namespace Asyncomnia.Messaging.RabbitMQ;
 
 internal sealed class RabbitMqOptionsValidator : IValidateOptions<RabbitMqOptions>
 {

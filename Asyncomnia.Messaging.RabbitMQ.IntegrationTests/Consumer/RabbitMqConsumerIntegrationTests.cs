@@ -1,8 +1,6 @@
 using System.Text;
-using Asyncomnia.Messaging.Configuration;
 using Asyncomnia.Messaging.DependencyInjection;
-using Asyncomnia.Messaging.RabbitMQ.Configuration;
-using Asyncomnia.Messaging.RabbitMQ.DependencyInjection;
+using Asyncomnia.Messaging.RabbitMQ;
 using Asyncomnia.Messaging.RabbitMQ.IntegrationTests.Infrastructure;
 using Asyncomnia.Messaging.RabbitMQ.IntegrationTests.TestDoubles;
 using Microsoft.Extensions.DependencyInjection;

@@ -1,5 +1,4 @@
-﻿using Asyncomnia.Messaging.Configuration;
-using Asyncomnia.Messaging.RabbitMQ.Configuration;
+﻿using Asyncomnia.Messaging.RabbitMQ;
 using Asyncomnia.Messaging.RabbitMQ.Consumer;
 using Asyncomnia.Messaging.RabbitMQ.Consumer.DeadLettering;
 using Asyncomnia.Messaging.RabbitMQ.Consumer.Retry;
@@ -16,7 +15,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 
-namespace Asyncomnia.Messaging.RabbitMQ.DependencyInjection;
+namespace Asyncomnia.Messaging.DependencyInjection;
 
 public static class RabbitMqMessagingBuilderExtensions
 {

@@ -1,5 +1,4 @@
-﻿using Asyncomnia.Messaging.Configuration;
-using Asyncomnia.Messaging.Retry;
+﻿using Asyncomnia.Messaging.Retry;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;

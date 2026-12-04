@@ -1,4 +1,4 @@
-﻿using Asyncomnia.Messaging.RabbitMQ.Configuration;
+﻿using Asyncomnia.Messaging.RabbitMQ;
 using Microsoft.Extensions.Options;
 using RabbitMQ.Client;
 

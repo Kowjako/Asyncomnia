@@ -1,6 +1,6 @@
 ﻿using System.Collections.Frozen;
 using Asyncomnia.Messaging.Handlers;
-using Asyncomnia.Messaging.RabbitMQ.Configuration;
+using Asyncomnia.Messaging.RabbitMQ;
 using Asyncomnia.Messaging.RabbitMQ.Routing;
 using Microsoft.Extensions.Options;
 

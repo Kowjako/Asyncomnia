@@ -1,7 +1,7 @@
 using System.Collections.Frozen;
 using Asyncomnia.Messaging.Dispatching;
 using Asyncomnia.Messaging.Internal.Serialization;
-using Asyncomnia.Messaging.RabbitMQ.Configuration;
+using Asyncomnia.Messaging.RabbitMQ;
 using Asyncomnia.Messaging.RabbitMQ.Consumer;
 using Asyncomnia.Messaging.RabbitMQ.Consumer.DeadLettering;
 using Asyncomnia.Messaging.RabbitMQ.Consumer.Retry;

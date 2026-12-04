@@ -1,5 +1,4 @@
-﻿using Asyncomnia.Messaging.Configuration;
-using Asyncomnia.Messaging.Dispatching;
+﻿using Asyncomnia.Messaging.Dispatching;
 using Asyncomnia.Messaging.Handlers;
 using Asyncomnia.Messaging.Inbound;
 using Asyncomnia.Messaging.Internal.Serialization;

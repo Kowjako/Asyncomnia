@@ -1,5 +1,5 @@
 ﻿using System.Collections.Frozen;
-using Asyncomnia.Messaging.RabbitMQ.Configuration;
+using Asyncomnia.Messaging.RabbitMQ;
 
 namespace Asyncomnia.Messaging.RabbitMQ.Consumer;
 
