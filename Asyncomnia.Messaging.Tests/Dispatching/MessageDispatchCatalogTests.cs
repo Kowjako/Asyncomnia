@@ -1,5 +1,4 @@
 using Asyncomnia.Messaging.Dispatching;
-using Asyncomnia.Messaging.Inbound;
 using Asyncomnia.Messaging.Internal;
 using Asyncomnia.Messaging.Tests.TestDoubles;
 
@@ -8,7 +7,7 @@ namespace Asyncomnia.Messaging.Tests.Dispatching;
 public sealed class MessageDispatchCatalogTests
 {
     [Fact]
-    public void TryGet_WithRegisteredContract_ReturnsDescriptor()
+    public void RegisteredContract_IsListedInMessageTypesAndResolvesToItsDescriptor()
     {
         var expected = MessageDispatchDescriptorFactory.CreateEvent<TestEvent>();
         var catalog = new MessageDispatchCatalog([expected]);
@@ -19,6 +18,7 @@ public sealed class MessageDispatchCatalogTests
 
         Assert.True(found);
         Assert.Same(expected, descriptor);
+        Assert.Equal(typeof(TestEvent), Assert.Single(catalog.MessageTypes));
     }
 
     [Fact]

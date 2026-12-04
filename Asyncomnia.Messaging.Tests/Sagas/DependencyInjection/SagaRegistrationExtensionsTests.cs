@@ -1,7 +1,7 @@
 using System.Text.Json.Nodes;
 using Asyncomnia.Messaging.DependencyInjection;
+using Asyncomnia.Messaging.Dispatching;
 using Asyncomnia.Messaging.Handlers;
-using Asyncomnia.Messaging.Inbound;
 using Asyncomnia.Messaging.Inbox;
 using Asyncomnia.Messaging.Outbox;
 using Asyncomnia.Messaging.Sagas;
@@ -113,10 +113,10 @@ public sealed class SagaRegistrationExtensionsTests
             .RegisterAsyncomniaSaga<RegistrationStateMachine, TestSagaInstance>(SagaName);
 
         using var provider = services.BuildServiceProvider();
-        var catalog = provider.GetRequiredService<IMessageHandlerCatalog>();
+        var catalog = provider.GetRequiredService<IMessageDispatchCatalog>();
 
-        Assert.Contains(typeof(TestEvent), catalog.EventTypes);
-        Assert.Contains(typeof(TestCommand), catalog.CommandTypes);
+        Assert.Contains(typeof(TestEvent), catalog.MessageTypes);
+        Assert.Contains(typeof(TestCommand), catalog.MessageTypes);
     }
 
     [Fact]
@@ -171,7 +171,8 @@ public sealed class SagaRegistrationExtensionsTests
                 .Where(descriptor => descriptor.MessageType == typeof(TestEvent)));
 
         using var provider = services.BuildServiceProvider();
-        Assert.Equal(typeof(TestEvent), Assert.Single(provider.GetRequiredService<IMessageHandlerCatalog>().EventTypes));
+        var catalog = provider.GetRequiredService<IMessageDispatchCatalog>();
+        Assert.Single(catalog.MessageTypes, type => type == typeof(TestEvent));
     }
 
     [Fact]

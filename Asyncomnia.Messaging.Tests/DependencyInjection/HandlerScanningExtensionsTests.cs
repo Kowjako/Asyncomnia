@@ -1,7 +1,6 @@
 using Asyncomnia.Messaging.DependencyInjection;
 using Asyncomnia.Messaging.Dispatching;
 using Asyncomnia.Messaging.Handlers;
-using Asyncomnia.Messaging.Inbound;
 using Asyncomnia.Messaging.Internal;
 using Asyncomnia.Messaging.Tests.TestDoubles;
 using Microsoft.Extensions.DependencyInjection;

@@ -1,4 +1,6 @@
-﻿namespace Asyncomnia.Messaging.Inbound;
+﻿using Asyncomnia.Messaging.Inbound;
+
+namespace Asyncomnia.Messaging.Dispatching;
 
 internal sealed record MessageDispatchDescriptor(
     Type MessageType,

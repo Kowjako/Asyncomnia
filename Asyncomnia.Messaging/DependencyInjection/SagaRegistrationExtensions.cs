@@ -1,5 +1,5 @@
-﻿using Asyncomnia.Messaging.Handlers;
-using Asyncomnia.Messaging.Inbound;
+﻿using Asyncomnia.Messaging.Dispatching;
+using Asyncomnia.Messaging.Handlers;
 using Asyncomnia.Messaging.Retention;
 using Asyncomnia.Messaging.Sagas;
 using Asyncomnia.Messaging.Sagas.Persistence;

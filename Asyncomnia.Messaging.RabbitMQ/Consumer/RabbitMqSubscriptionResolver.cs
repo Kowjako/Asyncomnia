@@ -1,18 +1,17 @@
 ﻿using System.Collections.Frozen;
-using Asyncomnia.Messaging.Handlers;
-using Asyncomnia.Messaging.RabbitMQ;
+using Asyncomnia.Messaging.Dispatching;
 using Asyncomnia.Messaging.RabbitMQ.Routing;
 using Microsoft.Extensions.Options;
 
 namespace Asyncomnia.Messaging.RabbitMQ.Consumer;
 
 internal sealed class RabbitMqSubscriptionResolver(
-    IMessageHandlerCatalog catalog,
+    IMessageDispatchCatalog catalog,
     MessageRouteResolver routeResolver,
     IOptions<RabbitMqConsumerOptions> options,
     IOptions<RabbitMqOptions> rabbitMqOptions)
 {
-    private readonly IMessageHandlerCatalog _handlerCatalog = catalog
+    private readonly IMessageDispatchCatalog _handlerCatalog = catalog
         ?? throw new ArgumentNullException(nameof(catalog));
 
     private readonly MessageRouteResolver _routeResolver = routeResolver
@@ -26,8 +25,7 @@ internal sealed class RabbitMqSubscriptionResolver(
 
     public IReadOnlyCollection<RabbitMqSubscription> Resolve()
     {
-        var routedMessages = _handlerCatalog.EventTypes
-            .Concat(_handlerCatalog.CommandTypes)
+        var routedMessages = _handlerCatalog.MessageTypes
             .Select(mt => (MessageType: mt, Route: _routeResolver.Resolve(mt)))
             .ToArray();
 

@@ -1,5 +1,4 @@
 ﻿using Asyncomnia.Messaging.Dispatching;
-using Asyncomnia.Messaging.Handlers;
 using Asyncomnia.Messaging.Inbound;
 using Asyncomnia.Messaging.Internal.Serialization;
 using Asyncomnia.Messaging.Outbound;
@@ -27,11 +26,6 @@ public static class ServiceCollectionExtensions
 
         services.TryAddScoped<IOutboundMessagePipeline, TransportMessagePipeline>();
 
-        // Stores all type of registered Command/Event Handlers, based on that we will
-        // create topology (queues and appropriate binding keys)
-        services.TryAddSingleton<IMessageHandlerCatalog, MessageHandlerCatalog>();
-        
-        // Maps event/command type to dispatch delegate, used by rabbitmq consumer
         services.TryAddSingleton<IMessageDispatchCatalog, MessageDispatchCatalog>();
 
         services.AddOptions<InMemoryRetryOptions>();

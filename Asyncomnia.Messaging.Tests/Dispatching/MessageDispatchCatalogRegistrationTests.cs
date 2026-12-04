@@ -1,11 +1,11 @@
 using Asyncomnia.Messaging.DependencyInjection;
-using Asyncomnia.Messaging.Handlers;
+using Asyncomnia.Messaging.Dispatching;
 using Asyncomnia.Messaging.Tests.TestDoubles;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Asyncomnia.Messaging.Tests.Handlers;
+namespace Asyncomnia.Messaging.Tests.Dispatching;
 
-public sealed class MessageHandlerCatalogTests
+public sealed class MessageDispatchCatalogRegistrationTests
 {
     [Fact]
     public void AddAsyncomniaMessaging_WithoutHandlers_RegistersEmptyCatalog()
@@ -14,10 +14,9 @@ public sealed class MessageHandlerCatalogTests
         services.AddAsyncomniaMessaging();
         using var provider = services.BuildServiceProvider();
 
-        var catalog = provider.GetRequiredService<IMessageHandlerCatalog>();
+        var catalog = provider.GetRequiredService<IMessageDispatchCatalog>();
 
-        Assert.Empty(catalog.EventTypes);
-        Assert.Empty(catalog.CommandTypes);
+        Assert.Empty(catalog.MessageTypes);
     }
 
     [Fact]
@@ -30,10 +29,9 @@ public sealed class MessageHandlerCatalogTests
             .RegisterCommandHandler<TestCommand, FirstCommandHandler>();
         using var provider = services.BuildServiceProvider();
 
-        var catalog = provider.GetRequiredService<IMessageHandlerCatalog>();
+        var catalog = provider.GetRequiredService<IMessageDispatchCatalog>();
 
-        Assert.Equal([typeof(TestEvent)], catalog.EventTypes);
-        Assert.Equal([typeof(TestCommand)], catalog.CommandTypes);
+        Assert.Equal([typeof(TestEvent), typeof(TestCommand)], catalog.MessageTypes);
     }
 
     [Fact]
@@ -46,9 +44,9 @@ public sealed class MessageHandlerCatalogTests
             .RegisterEventHandler<TestEvent, SecondEventHandler>();
         using var provider = services.BuildServiceProvider();
 
-        var catalog = provider.GetRequiredService<IMessageHandlerCatalog>();
+        var catalog = provider.GetRequiredService<IMessageDispatchCatalog>();
 
-        Assert.Equal([typeof(TestEvent)], catalog.EventTypes);
+        Assert.Equal([typeof(TestEvent)], catalog.MessageTypes);
     }
 
     [Fact]
@@ -57,22 +55,22 @@ public sealed class MessageHandlerCatalogTests
         var services = new ServiceCollection();
         services
             .AddAsyncomniaMessaging()
-            .RegisterHandlersFromAssemblyContaining<MessageHandlerCatalogTests>();
+            .RegisterHandlersFromAssemblyContaining<MessageDispatchCatalogRegistrationTests>();
         using var provider = services.BuildServiceProvider();
 
-        var catalog = provider.GetRequiredService<IMessageHandlerCatalog>();
+        var catalog = provider.GetRequiredService<IMessageDispatchCatalog>();
 
-        Type[] expectedEventTypes =
+        Type[] expectedMessageTypes =
         [
             typeof(ScannedEvent),
             typeof(FirstMultiScannedEvent),
-            typeof(SecondMultiScannedEvent)
+            typeof(SecondMultiScannedEvent),
+            typeof(ScannedCommand)
         ];
 
         Assert.Equal(
-            expectedEventTypes.OrderBy(x => x.FullName),
-            catalog.EventTypes.OrderBy(x => x.FullName));
-        Assert.Equal([typeof(ScannedCommand)], catalog.CommandTypes);
+            expectedMessageTypes.OrderBy(x => x.FullName),
+            catalog.MessageTypes.OrderBy(x => x.FullName));
     }
 
     [Fact]
@@ -80,13 +78,13 @@ public sealed class MessageHandlerCatalogTests
     {
         var services = new ServiceCollection();
         var builder = services.AddAsyncomniaMessaging();
-        builder.RegisterHandlersFromAssemblyContaining<MessageHandlerCatalogTests>();
-        builder.RegisterHandlersFromAssemblyContaining<MessageHandlerCatalogTests>();
+        builder.RegisterHandlersFromAssemblyContaining<MessageDispatchCatalogRegistrationTests>();
+        builder.RegisterHandlersFromAssemblyContaining<MessageDispatchCatalogRegistrationTests>();
         using var provider = services.BuildServiceProvider();
 
-        var catalog = provider.GetRequiredService<IMessageHandlerCatalog>();
+        var catalog = provider.GetRequiredService<IMessageDispatchCatalog>();
 
-        Assert.Equal(3, catalog.EventTypes.Count);
-        Assert.Single(catalog.CommandTypes);
+        Assert.Equal(4, catalog.MessageTypes.Count);
+        Assert.Equal(4, catalog.MessageTypes.Distinct().Count());
     }
 }

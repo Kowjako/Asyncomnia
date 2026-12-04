@@ -1,4 +1,4 @@
-using Asyncomnia.Messaging.Handlers;
+using Asyncomnia.Messaging.Dispatching;
 using Asyncomnia.Messaging.RabbitMQ;
 using Asyncomnia.Messaging.RabbitMQ.Consumer;
 using Asyncomnia.Messaging.RabbitMQ.Consumer.Topology;
@@ -351,14 +351,9 @@ public sealed class RabbitMqTopologyCreatorTests
         Action<RabbitMqConsumerOptions>? configureOptions = null,
         bool captureUnroutableEvents = false)
     {
-        var catalog =
-            new Mock<IMessageHandlerCatalog>(MockBehavior.Strict);
-        catalog
-            .SetupGet(x => x.EventTypes)
-            .Returns(eventTypes ?? Array.Empty<Type>());
-        catalog
-            .SetupGet(x => x.CommandTypes)
-            .Returns(commandTypes ?? Array.Empty<Type>());
+        var messageTypes = (eventTypes ?? []).Concat(commandTypes ?? []);
+        var catalog = new MessageDispatchCatalog(
+            messageTypes.Select(MessageDispatchDescriptorFactory.Create));
 
         var options = new RabbitMqConsumerOptions
         {
@@ -367,7 +362,7 @@ public sealed class RabbitMqTopologyCreatorTests
         configureOptions?.Invoke(options);
 
         return new RabbitMqSubscriptionResolver(
-            catalog.Object,
+            catalog,
             new MessageRouteResolver(),
             Options.Create(options),
             Options.Create(new RabbitMqOptions

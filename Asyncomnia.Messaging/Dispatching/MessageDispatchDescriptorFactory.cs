@@ -1,6 +1,6 @@
 ﻿using System.Reflection;
 
-namespace Asyncomnia.Messaging.Inbound;
+namespace Asyncomnia.Messaging.Dispatching;
 
 internal static class MessageDispatchDescriptorFactory
 {

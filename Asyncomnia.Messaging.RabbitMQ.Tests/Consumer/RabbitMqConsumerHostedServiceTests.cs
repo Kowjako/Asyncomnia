@@ -1,4 +1,4 @@
-using Asyncomnia.Messaging.Handlers;
+using Asyncomnia.Messaging.Dispatching;
 using Asyncomnia.Messaging.RabbitMQ;
 using Asyncomnia.Messaging.RabbitMQ.Consumer;
 using Asyncomnia.Messaging.RabbitMQ.Consumer.DeadLettering;
@@ -284,15 +284,11 @@ public sealed class RabbitMqConsumerHostedServiceTests
         Exception? deadLetterTopologyException = null,
         Exception? unhandledTopologyException = null)
     {
-        var catalog = new Mock<IMessageHandlerCatalog>(MockBehavior.Strict);
-        catalog
-            .SetupGet(x => x.EventTypes)
-            .Returns(eventTypes ?? Array.Empty<Type>());
-        catalog
-            .SetupGet(x => x.CommandTypes)
-            .Returns(commandTypes ?? Array.Empty<Type>());
+        var messageTypes = (eventTypes ?? []).Concat(commandTypes ?? []);
+        var catalog = new MessageDispatchCatalog(
+            messageTypes.Select(MessageDispatchDescriptorFactory.Create));
         var resolver = new RabbitMqSubscriptionResolver(
-            catalog.Object,
+            catalog,
             new MessageRouteResolver(),
             Options.Create(options),
             Options.Create(new RabbitMqOptions

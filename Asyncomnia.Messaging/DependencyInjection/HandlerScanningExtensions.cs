@@ -1,6 +1,6 @@
 ﻿using System.Reflection;
+using Asyncomnia.Messaging.Dispatching;
 using Asyncomnia.Messaging.Handlers;
-using Asyncomnia.Messaging.Inbound;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 

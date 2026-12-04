@@ -1,7 +1,6 @@
-﻿using Asyncomnia.Messaging.Inbound;
-using Microsoft.Extensions.DependencyInjection;
+﻿using Microsoft.Extensions.DependencyInjection;
 
-namespace Asyncomnia.Messaging.Handlers;
+namespace Asyncomnia.Messaging.Dispatching;
 
 internal static class HandlerRegistrationMetadataExtensions
 {

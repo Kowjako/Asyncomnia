@@ -1,7 +1,8 @@
+using Asyncomnia.Messaging.Dispatching;
 using Asyncomnia.Messaging.Inbound;
 using Asyncomnia.Messaging.Tests.TestDoubles;
 
-namespace Asyncomnia.Messaging.Tests.Inbound;
+namespace Asyncomnia.Messaging.Tests.Dispatching;
 
 public sealed class MessageDispatchDescriptorFactoryTests
 {
