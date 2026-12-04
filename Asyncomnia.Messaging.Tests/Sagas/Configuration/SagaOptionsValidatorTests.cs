@@ -1,9 +1,13 @@
 using Asyncomnia.Messaging.DependencyInjection;
+using Asyncomnia.Messaging.Inbox;
+using Asyncomnia.Messaging.Outbox;
+using Asyncomnia.Messaging.Retention;
 using Asyncomnia.Messaging.Sagas;
 using Asyncomnia.Messaging.Sagas.Persistence;
 using Asyncomnia.Messaging.Tests.Sagas.TestDoubles;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using Moq;
 
 namespace Asyncomnia.Messaging.Tests.Sagas.Configuration;
 
@@ -25,7 +29,7 @@ public sealed class SagaOptionsValidatorTests
     [Fact]
     public void Validate_WithOnlyInbox_ReturnsOutboxFailure()
     {
-        var services = new StubServiceProviderIsService(typeof(InboxFeatureRegistration));
+        var services = new StubServiceProviderIsService(typeof(InboxMessagePipeline));
         var validator = new SagaOptionsValidator(services, []);
 
         var result = validator.Validate(null, new SagaOptions());
@@ -38,7 +42,7 @@ public sealed class SagaOptionsValidatorTests
     [Fact]
     public void Validate_WithOnlyOutbox_ReturnsInboxFailure()
     {
-        var services = new StubServiceProviderIsService(typeof(OutboxFeatureRegistration));
+        var services = new StubServiceProviderIsService(typeof(OutboxMessagePipeline));
         var validator = new SagaOptionsValidator(services, []);
 
         var result = validator.Validate(null, new SagaOptions());
@@ -52,8 +56,8 @@ public sealed class SagaOptionsValidatorTests
     public void Validate_WithInboxAndOutbox_ReturnsSuccess()
     {
         var services = new StubServiceProviderIsService(
-            typeof(InboxFeatureRegistration),
-            typeof(OutboxFeatureRegistration));
+            typeof(InboxMessagePipeline),
+            typeof(OutboxMessagePipeline));
         var validator = new SagaOptionsValidator(services, []);
 
         var result = validator.Validate(null, new SagaOptions());
@@ -116,8 +120,8 @@ public sealed class SagaOptionsValidatorTests
     public void Validate_WhenDifferentSagaTypesUseSameName_ReturnsFailure()
     {
         var services = new StubServiceProviderIsService(
-            typeof(InboxFeatureRegistration),
-            typeof(OutboxFeatureRegistration));
+            typeof(InboxMessagePipeline),
+            typeof(OutboxMessagePipeline));
         ISagaDefinition[] definitions =
         [
             new StubSagaDefinition("orders/submission"),
@@ -154,9 +158,11 @@ public sealed class SagaOptionsValidatorTests
     public void RegisteredSaga_WithInboxAndOutbox_StartupValidationSucceeds()
     {
         var services = new ServiceCollection();
-        services.AddSingleton<InboxFeatureRegistration>();
-        services.AddSingleton<OutboxFeatureRegistration>();
-        new AsyncomniaMessagingBuilder(services)
+        services.AddSingleton(Mock.Of<IOutboxStore>());
+        services.AddSingleton(Mock.Of<IOutboxCleanupStore>());
+        services.AddAsyncomniaMessaging()
+            .UseInbox()
+            .UseOutbox()
             .RegisterAsyncomniaSaga<MinimalStateMachine, TestSagaInstance>("tests/minimal");
         using var provider = services.BuildServiceProvider();
         var startupValidator = provider.GetRequiredService<IStartupValidator>();
@@ -164,6 +170,24 @@ public sealed class SagaOptionsValidatorTests
         var exception = Record.Exception(startupValidator.Validate);
 
         Assert.Null(exception);
+        var retentionOptions = Assert.Single(provider.GetServices<IRetentionOptions>().OfType<SagaOptions>());
+        Assert.Same(provider.GetRequiredService<IOptions<SagaOptions>>().Value, retentionOptions);
+    }
+
+    [Fact]
+    public void RegisteredSaga_WithInboxAndDelayedPublishing_StillRequiresOutboxPipeline()
+    {
+        var services = new ServiceCollection();
+        services.AddAsyncomniaMessaging()
+            .UseInbox()
+            .UseDelayedPublishing()
+            .RegisterAsyncomniaSaga<MinimalStateMachine, TestSagaInstance>("tests/minimal");
+        using var provider = services.BuildServiceProvider();
+
+        var exception = Assert.Throws<OptionsValidationException>(() =>
+            provider.GetRequiredService<IOptions<SagaOptions>>().Value);
+
+        Assert.Contains("UseOutbox()", Assert.Single(exception.Failures));
     }
 
     private sealed class StubServiceProviderIsService(params Type[] registeredServices)
@@ -181,8 +205,8 @@ public sealed class SagaOptionsValidatorTests
     {
         return new SagaOptionsValidator(
             new StubServiceProviderIsService(
-                typeof(InboxFeatureRegistration),
-                typeof(OutboxFeatureRegistration)),
+                typeof(InboxMessagePipeline),
+                typeof(OutboxMessagePipeline)),
             []);
     }
 

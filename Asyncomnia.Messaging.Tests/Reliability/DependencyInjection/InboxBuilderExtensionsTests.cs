@@ -1,10 +1,11 @@
 using Asyncomnia.Messaging.DependencyInjection;
 using Asyncomnia.Messaging.Inbound;
 using Asyncomnia.Messaging.Inbox;
-using Asyncomnia.Messaging.Inbox.Processing;
+using Asyncomnia.Messaging.Retention;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
+using Moq;
 
 namespace Asyncomnia.Messaging.Tests.Reliability.DependencyInjection;
 
@@ -28,6 +29,7 @@ public sealed class InboxBuilderExtensionsTests
 
         Assert.Same(builder, returnedBuilder);
         Assert.Same(options, configuredOptions);
+        Assert.Same(options, Assert.Single(provider.GetServices<IRetentionOptions>()));
         Assert.Equal(TimeSpan.FromHours(3), options.DuplicateDetectionWindow);
     }
 
@@ -35,6 +37,8 @@ public sealed class InboxBuilderExtensionsTests
     public void UseInbox_ReplacesDefaultInboundPipelineAndRegistersHandlerPipeline()
     {
         var services = new ServiceCollection();
+        services.AddSingleton(Mock.Of<IInboxWriter>());
+        services.AddSingleton(Mock.Of<IInboundTransaction>());
         var builder = services.AddAsyncomniaMessaging();
 
         builder.UseInbox();
@@ -43,12 +47,18 @@ public sealed class InboxBuilderExtensionsTests
             services,
             descriptor => descriptor.ServiceType == typeof(IInboundMessagePipeline));
         Assert.Equal(ServiceLifetime.Scoped, pipelineRegistration.Lifetime);
-        Assert.Equal("InboxMessagePipeline", pipelineRegistration.ImplementationType?.Name);
+        Assert.NotNull(pipelineRegistration.ImplementationFactory);
 
         var handlerPipelineRegistration = Assert.Single(
             services,
             descriptor => descriptor.ServiceType == typeof(HandlerMessagePipeline));
         Assert.Equal(ServiceLifetime.Scoped, handlerPipelineRegistration.Lifetime);
+
+        using var provider = services.BuildServiceProvider(validateScopes: true);
+        using var scope = provider.CreateScope();
+        Assert.Same(
+            scope.ServiceProvider.GetRequiredService<InboxMessagePipeline>(),
+            scope.ServiceProvider.GetRequiredService<IInboundMessagePipeline>());
     }
 
     [Fact]
@@ -66,23 +76,19 @@ public sealed class InboxBuilderExtensionsTests
         Assert.Single(
             services,
             descriptor => descriptor.ServiceType == typeof(HandlerMessagePipeline));
-        Assert.Single(
+        var inboxPipeline = Assert.Single(
             services,
-            descriptor => descriptor.ServiceType == typeof(InboxCleanupProcessor));
+            descriptor => descriptor.ServiceType == typeof(InboxMessagePipeline));
+        Assert.Equal(ServiceLifetime.Scoped, inboxPipeline.Lifetime);
         Assert.Single(
             services,
             descriptor => descriptor.ServiceType == typeof(IValidateOptions<InboxOptions>));
-        var featureMarker = Assert.Single(
-            services,
-            descriptor => descriptor.ServiceType == typeof(InboxFeatureRegistration));
-        Assert.Equal(ServiceLifetime.Singleton, featureMarker.Lifetime);
 
         var hostedService = Assert.Single(
             services,
             descriptor => descriptor.ServiceType == typeof(IHostedService));
-        Assert.Equal(
-            "InboxCleanupBackgroundJob",
-            hostedService.ImplementationType?.Name);
+        Assert.Equal(typeof(RetentionBackgroundService), hostedService.ImplementationType);
+        Assert.Equal(ServiceLifetime.Singleton, hostedService.Lifetime);
     }
 
     [Fact]

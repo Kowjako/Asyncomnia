@@ -2,7 +2,7 @@ using Asyncomnia.Messaging.DependencyInjection;
 using Asyncomnia.Messaging.Outbound;
 using Asyncomnia.Messaging.Outbox;
 using Asyncomnia.Messaging.Outbox.Processing;
-using Asyncomnia.Messaging.Outbox.Processing.Retention;
+using Asyncomnia.Messaging.Retention;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
@@ -32,6 +32,7 @@ public sealed class OutboxBuilderExtensionsTests
 
         Assert.Same(builder, returnedBuilder);
         Assert.Same(options, configuredOptions);
+        Assert.Same(options, Assert.Single(provider.GetServices<IRetentionOptions>()));
         Assert.Equal(7, options.WorkerCount);
     }
 
@@ -40,13 +41,20 @@ public sealed class OutboxBuilderExtensionsTests
     {
         var services = new ServiceCollection();
         services.AddSingleton(new Mock<IOutboundMessagePipeline>().Object);
+        services.AddSingleton(Mock.Of<IOutboxWriter>());
         var builder = services.AddAsyncomniaMessaging();
 
         builder.UseOutbox();
 
         var registration = Assert.Single(services, x => x.ServiceType == typeof(IOutboundMessagePipeline));
         Assert.Equal(ServiceLifetime.Scoped, registration.Lifetime);
-        Assert.Equal("OutboxMessagePipeline", registration.ImplementationType?.Name);
+        Assert.NotNull(registration.ImplementationFactory);
+
+        using var provider = services.BuildServiceProvider(validateScopes: true);
+        using var scope = provider.CreateScope();
+        Assert.Same(
+            scope.ServiceProvider.GetRequiredService<OutboxMessagePipeline>(),
+            scope.ServiceProvider.GetRequiredService<IOutboundMessagePipeline>());
     }
 
     [Fact]
@@ -59,10 +67,10 @@ public sealed class OutboxBuilderExtensionsTests
         builder.UseOutbox();
 
         Assert.Single(services, x => x.ServiceType == typeof(IOutboundMessagePipeline));
-        var featureMarker = Assert.Single(
+        var pipeline = Assert.Single(
             services,
-            x => x.ServiceType == typeof(OutboxFeatureRegistration));
-        Assert.Equal(ServiceLifetime.Singleton, featureMarker.Lifetime);
+            x => x.ServiceType == typeof(OutboxMessagePipeline));
+        Assert.Equal(ServiceLifetime.Scoped, pipeline.Lifetime);
     }
 
     [Fact]
@@ -121,24 +129,9 @@ public sealed class OutboxBuilderExtensionsTests
             registration => Assert.Equal(ServiceLifetime.Singleton, registration.Lifetime));
         Assert.Contains(
             registrations,
-            registration => registration.ImplementationType?.Name == "OutboxBackgroundJob");
+            registration => registration.ImplementationType == typeof(OutboxBackgroundJob));
         Assert.Contains(
             registrations,
-            registration => registration.ImplementationType?.Name == "OutboxCleanupBackgroundJob");
-    }
-
-    [Fact]
-    public void UseOutbox_CalledTwice_LeavesSingleScopedCleanupProcessorRegistration()
-    {
-        var services = new ServiceCollection();
-        var builder = services.AddAsyncomniaMessaging();
-
-        builder.UseOutbox();
-        builder.UseOutbox();
-
-        var registration = Assert.Single(
-            services,
-            x => x.ServiceType == typeof(OutboxCleanupProcessor));
-        Assert.Equal(ServiceLifetime.Scoped, registration.Lifetime);
+            registration => registration.ImplementationType == typeof(RetentionBackgroundService));
     }
 }

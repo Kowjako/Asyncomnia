@@ -4,10 +4,11 @@ using Asyncomnia.Messaging.DelayedPublishing;
 using Asyncomnia.Messaging.DelayedPublishing.Processing;
 using Asyncomnia.Messaging.Outbox;
 using Asyncomnia.Messaging.Outbox.Processing;
-using Asyncomnia.Messaging.Outbox.Processing.Retention;
+using Asyncomnia.Messaging.Retention;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
+using Moq;
 
 namespace Asyncomnia.Messaging.Tests.Reliability.DependencyInjection;
 
@@ -59,9 +60,6 @@ public sealed class DelayedPublishingBuilderExtensionsTests
             descriptor => descriptor.ServiceType == typeof(OutboxBatchProcessor));
         Assert.Single(
             services,
-            descriptor => descriptor.ServiceType == typeof(OutboxCleanupProcessor));
-        Assert.Single(
-            services,
             descriptor => descriptor.ServiceType ==
                 typeof(IValidateOptions<DelayedPublishingOptions>));
         Assert.Equal(
@@ -81,13 +79,15 @@ public sealed class DelayedPublishingBuilderExtensionsTests
             descriptor => descriptor.ImplementationType?.Name == "OutboxBackgroundJob");
         Assert.Contains(
             hostedServices,
-            descriptor => descriptor.ImplementationType?.Name == "OutboxCleanupBackgroundJob");
+            descriptor => descriptor.ImplementationType == typeof(RetentionBackgroundService));
     }
 
     [Fact]
     public void UseDelayedPublishing_RegistersOutboxProcessingWithoutReplacingOutboundPipeline()
     {
         var services = new ServiceCollection();
+        services.AddSingleton(Mock.Of<IOutboxStore>());
+        services.AddSingleton(Mock.Of<IOutboxCleanupStore>());
         var builder = services.AddAsyncomniaMessaging();
 
         builder.UseDelayedPublishing();
@@ -99,9 +99,6 @@ public sealed class DelayedPublishingBuilderExtensionsTests
         Assert.Single(
             services,
             descriptor => descriptor.ServiceType == typeof(OutboxBatchProcessor));
-        Assert.Single(
-            services,
-            descriptor => descriptor.ServiceType == typeof(OutboxCleanupProcessor));
         Assert.Contains(
             services,
             descriptor => descriptor.ServiceType == typeof(IHostedService) &&
@@ -109,7 +106,11 @@ public sealed class DelayedPublishingBuilderExtensionsTests
         Assert.Contains(
             services,
             descriptor => descriptor.ServiceType == typeof(IHostedService) &&
-                descriptor.ImplementationType?.Name == "OutboxCleanupBackgroundJob");
+                descriptor.ImplementationType == typeof(RetentionBackgroundService));
+
+        using var provider = services.BuildServiceProvider();
+        var cleanup = Assert.Single(provider.GetServices<IRetentionOptions>());
+        Assert.Same(provider.GetRequiredService<IOptions<OutboxOptions>>().Value, cleanup);
     }
 
     [Theory]
@@ -135,9 +136,6 @@ public sealed class DelayedPublishingBuilderExtensionsTests
         Assert.Single(
             services,
             descriptor => descriptor.ServiceType == typeof(OutboxBatchProcessor));
-        Assert.Single(
-            services,
-            descriptor => descriptor.ServiceType == typeof(OutboxCleanupProcessor));
         Assert.Equal(
             2,
             services.Count(descriptor => descriptor.ServiceType ==
@@ -149,7 +147,7 @@ public sealed class DelayedPublishingBuilderExtensionsTests
         Assert.Single(
             services,
             descriptor => descriptor.ServiceType == typeof(IHostedService) &&
-                descriptor.ImplementationType?.Name == "OutboxCleanupBackgroundJob");
+                descriptor.ImplementationType == typeof(RetentionBackgroundService));
         Assert.Single(
             services,
             descriptor => descriptor.ServiceType == typeof(IHostedService) &&

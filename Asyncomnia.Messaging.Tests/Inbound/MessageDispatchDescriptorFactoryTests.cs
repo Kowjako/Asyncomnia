@@ -5,13 +5,17 @@ namespace Asyncomnia.Messaging.Tests.Inbound;
 
 public sealed class MessageDispatchDescriptorFactoryTests
 {
-    [Fact]
-    public async Task CreateEvent_DispatchesContextThroughTypedEventPipelineMethod()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task EventDescriptor_DispatchesContextThroughTypedEventPipelineMethod(bool useRuntimeType)
     {
         var message = new TestEvent("event");
         var context = CreateContext(message);
         var pipeline = new RecordingInboundMessagePipeline();
-        var descriptor = MessageDispatchDescriptorFactory.CreateEvent<TestEvent>();
+        var descriptor = useRuntimeType
+            ? MessageDispatchDescriptorFactory.Create(message.GetType())
+            : MessageDispatchDescriptorFactory.CreateEvent<TestEvent>();
 
         await descriptor.DispatchAsync(pipeline, context, CancellationToken.None);
 
@@ -21,13 +25,17 @@ public sealed class MessageDispatchDescriptorFactoryTests
         Assert.Null(pipeline.CommandContext);
     }
 
-    [Fact]
-    public async Task CreateCommand_DispatchesContextThroughTypedCommandPipelineMethod()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CommandDescriptor_DispatchesContextThroughTypedCommandPipelineMethod(bool useRuntimeType)
     {
         var message = new TestCommand("command");
         var context = CreateContext(message);
         var pipeline = new RecordingInboundMessagePipeline();
-        var descriptor = MessageDispatchDescriptorFactory.CreateCommand<TestCommand>();
+        var descriptor = useRuntimeType
+            ? MessageDispatchDescriptorFactory.Create(message.GetType())
+            : MessageDispatchDescriptorFactory.CreateCommand<TestCommand>();
 
         await descriptor.DispatchAsync(pipeline, context, CancellationToken.None);
 
@@ -36,6 +44,27 @@ public sealed class MessageDispatchDescriptorFactoryTests
         Assert.Same(context, pipeline.CommandContext);
         Assert.Null(pipeline.EventContext);
     }
+
+    [Theory]
+    [InlineData(typeof(string))]
+    [InlineData(typeof(AmbiguousMessage))]
+    public void Create_RequiresExactlyOneMessageContract(Type messageType)
+    {
+        var exception = Assert.Throws<InvalidOperationException>(() =>
+            MessageDispatchDescriptorFactory.Create(messageType));
+
+        Assert.Contains(messageType.FullName!, exception.Message);
+        Assert.Contains("exactly one", exception.Message);
+    }
+
+    [Fact]
+    public void Create_WhenMessageTypeIsNull_ThrowsArgumentNullException()
+    {
+        Assert.Throws<ArgumentNullException>("messageType", () =>
+            MessageDispatchDescriptorFactory.Create(null!));
+    }
+
+    private sealed record AmbiguousMessage : IEvent, ICommand;
 
     private static InboundMessageContext CreateContext(IMessage message)
     {

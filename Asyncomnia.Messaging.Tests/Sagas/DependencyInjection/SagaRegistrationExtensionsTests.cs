@@ -2,6 +2,8 @@ using System.Text.Json.Nodes;
 using Asyncomnia.Messaging.DependencyInjection;
 using Asyncomnia.Messaging.Handlers;
 using Asyncomnia.Messaging.Inbound;
+using Asyncomnia.Messaging.Inbox;
+using Asyncomnia.Messaging.Outbox;
 using Asyncomnia.Messaging.Sagas;
 using Asyncomnia.Messaging.Sagas.Persistence;
 using Asyncomnia.Messaging.Sagas.Runtime;
@@ -164,13 +166,12 @@ public sealed class SagaRegistrationExtensionsTests
             2,
             services.Count(descriptor => descriptor.ServiceType == typeof(IEventHandler<TestEvent>)));
         Assert.Single(
-            services.Where(descriptor => descriptor.ServiceType == typeof(MessageHandlerRegistration))
-                .Select(descriptor => Assert.IsType<MessageHandlerRegistration>(descriptor.ImplementationInstance))
-                .Where(registration => registration.MessageType == typeof(TestEvent)));
-        Assert.Single(
             services.Where(descriptor => descriptor.ServiceType == typeof(MessageDispatchDescriptor))
                 .Select(descriptor => Assert.IsType<MessageDispatchDescriptor>(descriptor.ImplementationInstance))
                 .Where(descriptor => descriptor.MessageType == typeof(TestEvent)));
+
+        using var provider = services.BuildServiceProvider();
+        Assert.Equal(typeof(TestEvent), Assert.Single(provider.GetRequiredService<IMessageHandlerCatalog>().EventTypes));
     }
 
     [Fact]
@@ -205,8 +206,8 @@ public sealed class SagaRegistrationExtensionsTests
     public void RegisterAsyncomniaSaga_WhenDifferentSagaTypesUseSameName_StartupValidationFails()
     {
         var services = new ServiceCollection();
-        services.AddSingleton<InboxFeatureRegistration>();
-        services.AddSingleton<OutboxFeatureRegistration>();
+        services.AddScoped<InboxMessagePipeline>();
+        services.AddScoped<OutboxMessagePipeline>();
         var builder = services.AddAsyncomniaMessaging();
         builder.RegisterAsyncomniaSaga<RegistrationStateMachine, TestSagaInstance>(SagaName);
         builder.RegisterAsyncomniaSaga<SecondEventStateMachine, SecondSagaInstance>(SagaName);
@@ -224,8 +225,8 @@ public sealed class SagaRegistrationExtensionsTests
     public void RegisterAsyncomniaSaga_WhenUpcasterChainContainsGap_StartupValidationFails()
     {
         var services = new ServiceCollection();
-        services.AddSingleton<InboxFeatureRegistration>();
-        services.AddSingleton<OutboxFeatureRegistration>();
+        services.AddScoped<InboxMessagePipeline>();
+        services.AddScoped<OutboxMessagePipeline>();
         services
             .AddAsyncomniaMessaging()
             .RegisterAsyncomniaSaga<RegistrationStateMachine, TestSagaInstance>(
