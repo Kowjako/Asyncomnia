@@ -1,6 +1,8 @@
-﻿namespace Asyncomnia.Messaging.Outbox;
+﻿using Asyncomnia.Messaging.Retention;
 
-public sealed class OutboxOptions
+namespace Asyncomnia.Messaging.Outbox;
+
+public sealed class OutboxOptions : IRetentionOptions
 {
     /// <summary>
     /// Number of workers for processing outbox messages table.
@@ -32,6 +34,8 @@ public sealed class OutboxOptions
     public int CleanupBatchSize { get; private set; } = 1000;
 
     public TimeSpan CleanupInterval { get; private set; } = TimeSpan.FromMinutes(1);
+
+    public string Name => "Outbox";
 
     public void ConfigureRetryPolicy(int maxAttempts, TimeSpan delay)
     {

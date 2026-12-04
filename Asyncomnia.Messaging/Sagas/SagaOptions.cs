@@ -1,6 +1,8 @@
-﻿namespace Asyncomnia.Messaging.Sagas;
+﻿using Asyncomnia.Messaging.Retention;
 
-public sealed class SagaOptions
+namespace Asyncomnia.Messaging.Sagas;
+
+public sealed class SagaOptions : IRetentionOptions
 {
     public bool CleanupEnabled { get; set; } = true;
 
@@ -14,4 +16,6 @@ public sealed class SagaOptions
     public int CleanupBatchSize { get; set; } = 1000;
 
     public TimeSpan CleanupInterval { get; set; } = TimeSpan.FromMinutes(5);
+
+    public string Name => "Saga";
 }

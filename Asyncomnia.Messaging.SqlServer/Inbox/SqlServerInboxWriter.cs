@@ -1,7 +1,6 @@
 ﻿using System.Data;
 using System.Data.Common;
 using Asyncomnia.Messaging.Inbox;
-using Asyncomnia.Messaging.SqlServer;
 using Asyncomnia.Messaging.SqlServer.Transactions;
 using Microsoft.Data.SqlClient;
 

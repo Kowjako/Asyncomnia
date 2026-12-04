@@ -1,9 +1,8 @@
 ﻿using Asyncomnia.Messaging.Inbound;
 using Asyncomnia.Messaging.Inbox;
-using Asyncomnia.Messaging.Inbox.Processing;
+using Asyncomnia.Messaging.Retention;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 
 namespace Asyncomnia.Messaging.DependencyInjection;
@@ -14,12 +13,12 @@ public static class InboxBuilderExtensions
     {
         ArgumentNullException.ThrowIfNull(builder);
 
-        builder.Services.TryAddSingleton<InboxFeatureRegistration>();
-
         // Cleanup IInboundMessagePipeline registration which comes from AddAsyncomniaMessaging()
         builder.Services.RemoveAll<IInboundMessagePipeline>();
         builder.Services.TryAddScoped<HandlerMessagePipeline>();
-        builder.Services.AddScoped<IInboundMessagePipeline, InboxMessagePipeline>();
+
+        builder.Services.TryAddScoped<InboxMessagePipeline>();
+        builder.Services.AddScoped<IInboundMessagePipeline>(_ => _.GetRequiredService<InboxMessagePipeline>());
 
         builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<InboxOptions>, InboxOptionsValidator>());
 
@@ -32,8 +31,7 @@ public static class InboxBuilderExtensions
 
         optionsBuilder.ValidateOnStart();
 
-        builder.Services.TryAddScoped<InboxCleanupProcessor>();
-        builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, InboxCleanupBackgroundJob>());
+        builder.Services.AddRetention<InboxOptions>();
 
         return builder;
     }

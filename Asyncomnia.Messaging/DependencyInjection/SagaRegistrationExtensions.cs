@@ -1,24 +1,17 @@
-﻿using System.Reflection;
-using Asyncomnia.Messaging.Handlers;
+﻿using Asyncomnia.Messaging.Handlers;
 using Asyncomnia.Messaging.Inbound;
+using Asyncomnia.Messaging.Retention;
 using Asyncomnia.Messaging.Sagas;
 using Asyncomnia.Messaging.Sagas.Persistence;
 using Asyncomnia.Messaging.Sagas.Runtime;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 
 namespace Asyncomnia.Messaging.DependencyInjection;
 
 public static class SagaRegistrationExtensions
 {
-    private static readonly MethodInfo CreateEventDescriptor = typeof(MessageDispatchDescriptorFactory)
-        .GetMethod(nameof(MessageDispatchDescriptorFactory.CreateEvent)) ?? throw new InvalidOperationException($"Could not find method '{nameof(MessageDispatchDescriptorFactory.CreateEvent)}' on '{typeof(MessageDispatchDescriptorFactory).FullName}'.");
-
-    private static readonly MethodInfo CreateCommandDescriptor = typeof(MessageDispatchDescriptorFactory)
-        .GetMethod(nameof(MessageDispatchDescriptorFactory.CreateCommand)) ?? throw new InvalidOperationException($"Could not find method '{nameof(MessageDispatchDescriptorFactory.CreateCommand)}' on '{typeof(MessageDispatchDescriptorFactory).FullName}'.");
-
     public static AsyncomniaMessagingBuilder ConfigureSagas(this AsyncomniaMessagingBuilder builder, Action<SagaOptions> configure)
     {
         ArgumentNullException.ThrowIfNull(builder);
@@ -75,8 +68,7 @@ public static class SagaRegistrationExtensions
         builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<SagaOptions>, SagaOptionsValidator>());
         builder.Services.AddOptions<SagaOptions>().ValidateOnStart();
 
-        builder.Services.TryAddScoped<SagaCleanupProcessor>();
-        builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, SagaCleanupBackgroundJob>());
+        builder.Services.AddRetention<SagaOptions>();
 
         // Register Saga Definition
         builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<SagaOptions>, SagaDefinitionValidator<TSagaInstance>>());
@@ -107,24 +99,11 @@ public static class SagaRegistrationExtensions
                 ? typeof(SagaEventHandler<,,>)
                 : typeof(SagaCommandHandler<,,>);
 
-            var descriptorFactory = isEvent ? CreateEventDescriptor : CreateCommandDescriptor;
-
-            var messageKind = isEvent ? "event" : "command";
-
             var handlerContract = handlerContractDefinition.MakeGenericType(messageType);
             var sagaHandler = sagaHandlerDefinition.MakeGenericType(typeof(TStateMachine), typeof(TSagaInstance), messageType);
 
             services.TryAddEnumerable(ServiceDescriptor.Scoped(handlerContract, sagaHandler));
-            services.TryAddMessageHandlerType(messageType);
-
-            var descriptor = descriptorFactory.MakeGenericMethod(messageType).Invoke(null, null);
-
-            if (descriptor is not MessageDispatchDescriptor typedDescriptor)
-            {
-                throw new InvalidOperationException($"Could not create a {messageKind} dispatch descriptor for message type '{messageType.FullName}' registered by saga state machine '{typeof(TStateMachine).FullName}'.");
-            }
-
-            services.TryAddMessageDispatchDescriptor(typedDescriptor);
+            services.TryAddMessageDispatchDescriptor(MessageDispatchDescriptorFactory.Create(messageType));
         }
     }
 

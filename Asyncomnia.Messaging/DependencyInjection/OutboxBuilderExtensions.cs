@@ -11,18 +11,15 @@ public static class OutboxBuilderExtensions
     {
         ArgumentNullException.ThrowIfNull(builder);
 
-        builder.Services.TryAddSingleton<OutboxFeatureRegistration>();
-
         builder.Services.RemoveAll<IOutboundMessagePipeline>();
-        builder.Services.AddScoped<IOutboundMessagePipeline, OutboxMessagePipeline>();
-        builder.Services.AddOutboxProcessing();
+        builder.Services.TryAddScoped<OutboxMessagePipeline>();
+        builder.Services.AddScoped<IOutboundMessagePipeline>(_ => _.GetRequiredService<OutboxMessagePipeline>());
 
-        var optionsBuilder = builder.Services
-            .AddOptions<OutboxOptions>();
+        builder.Services.AddOutboxProcessing();
 
         if (configure is not null)
         {
-            optionsBuilder.Configure(configure);
+            builder.Services.Configure(configure);
         }
 
         return builder;

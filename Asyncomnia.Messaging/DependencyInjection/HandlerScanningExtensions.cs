@@ -8,12 +8,6 @@ namespace Asyncomnia.Messaging.DependencyInjection;
 
 public static class HandlerScanningExtensions
 {
-    private static readonly MethodInfo CreateEventDescriptorMethod = typeof(MessageDispatchDescriptorFactory).GetMethod(nameof(MessageDispatchDescriptorFactory.CreateEvent))
-        ?? throw new InvalidOperationException("MessageDispatchDescriptorFactory.CreateEvent method not found");
-
-    private static readonly MethodInfo CreateCommandDescriptorMethod = typeof(MessageDispatchDescriptorFactory).GetMethod(nameof(MessageDispatchDescriptorFactory.CreateCommand))
-        ?? throw new InvalidOperationException("MessageDispatchDescriptorFactory.CreateCommand method not found");
-
     private static readonly Type[] HandlerSupportedTypes = 
     [
         typeof(IEventHandler<>),
@@ -41,21 +35,7 @@ public static class HandlerScanningExtensions
                 builder.Services.TryAddEnumerable(ServiceDescriptor.Scoped(contract, implementationType));
 
                 var messageType = contract.GenericTypeArguments[0];
-                var handlerContractType = contract.GetGenericTypeDefinition();
-
-                builder.Services.TryAddMessageHandlerType(messageType);
-
-                var factoryMethod = handlerContractType == typeof(IEventHandler<>)
-                    ? CreateEventDescriptorMethod
-                    : CreateCommandDescriptorMethod;
-
-                var descriptor = factoryMethod.MakeGenericMethod(messageType).Invoke(null, null);
-                if (descriptor is not MessageDispatchDescriptor concreteDescriptor)
-                {
-                    throw new InvalidOperationException($"Could not create dispatch descriptor for message type {messageType}");
-                }
-
-                builder.Services.TryAddMessageDispatchDescriptor(concreteDescriptor);
+                builder.Services.TryAddMessageDispatchDescriptor(MessageDispatchDescriptorFactory.Create(messageType));
             }
         }
 

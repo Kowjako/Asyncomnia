@@ -1,6 +1,6 @@
 using Asyncomnia.Messaging.Outbox;
 using Asyncomnia.Messaging.Outbox.Processing;
-using Asyncomnia.Messaging.Outbox.Processing.Retention;
+using Asyncomnia.Messaging.Retention;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
@@ -19,8 +19,7 @@ internal static class OutboxProcessingServiceCollectionExtensions
         services.TryAddScoped<OutboxBatchProcessor>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, OutboxBackgroundJob>());
 
-        services.TryAddScoped<OutboxCleanupProcessor>();
-        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, OutboxCleanupBackgroundJob>());
+        services.AddRetention<OutboxOptions>();
 
         return services;
     }

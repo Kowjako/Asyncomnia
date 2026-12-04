@@ -4,6 +4,15 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Asyncomnia.Messaging.Dispatching;
 
+public interface IMessageHandlerDispatcher
+{
+    Task DispatchEventAsync<TEvent>(MessageEnvelope<TEvent> envelope, CancellationToken ct = default)
+        where TEvent : class, IEvent;
+
+    Task DispatchCommandAsync<TCommand>(MessageEnvelope<TCommand> envelope, CancellationToken ct = default)
+        where TCommand : class, ICommand;
+}
+
 internal sealed class MessageHandlerDispatcher(IServiceProvider serviceProvider, IInMemoryRetryExecutor retryExecutor) : IMessageHandlerDispatcher
 {
     public async Task DispatchEventAsync<TEvent>(MessageEnvelope<TEvent> envelope, CancellationToken ct = default)

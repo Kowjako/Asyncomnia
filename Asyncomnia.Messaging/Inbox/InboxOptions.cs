@@ -1,6 +1,8 @@
-﻿namespace Asyncomnia.Messaging.Inbox;
+﻿using Asyncomnia.Messaging.Retention;
 
-public sealed class InboxOptions
+namespace Asyncomnia.Messaging.Inbox;
+
+public sealed class InboxOptions : IRetentionOptions
 {
     public TimeSpan DuplicateDetectionWindow { get; set; } = TimeSpan.FromMinutes(30);
 
@@ -9,6 +11,8 @@ public sealed class InboxOptions
     public int CleanupBatchSize { get; private set; } = 100;
 
     public TimeSpan CleanupInterval { get; private set; } = TimeSpan.FromSeconds(10);
+
+    public string Name => "Inbox";
 
     public void ConfigureCleanup(TimeSpan interval, int batchSize)
     {

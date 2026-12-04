@@ -1,4 +1,6 @@
-﻿namespace Asyncomnia.Messaging.Handlers;
+﻿using Asyncomnia.Messaging.Inbound;
+
+namespace Asyncomnia.Messaging.Handlers;
 
 public interface IMessageHandlerCatalog
 {
@@ -13,7 +15,7 @@ internal sealed class MessageHandlerCatalog : IMessageHandlerCatalog
 
     public IReadOnlyCollection<Type> CommandTypes { get; }
 
-    public MessageHandlerCatalog(IEnumerable<MessageHandlerRegistration> registrations)
+    public MessageHandlerCatalog(IEnumerable<MessageDispatchDescriptor> registrations)
     {
         var messageTypes = registrations.Select(x => x.MessageType).Distinct().ToArray();
         EventTypes = messageTypes.Where(typeof(IEvent).IsAssignableFrom).ToArray();

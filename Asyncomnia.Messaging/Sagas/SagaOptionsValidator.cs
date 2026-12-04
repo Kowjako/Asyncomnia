@@ -1,4 +1,5 @@
-﻿using Asyncomnia.Messaging.DependencyInjection;
+﻿using Asyncomnia.Messaging.Inbox;
+using Asyncomnia.Messaging.Outbox;
 using Asyncomnia.Messaging.Sagas.Persistence;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -11,12 +12,12 @@ internal sealed class SagaOptionsValidator(IServiceProviderIsService services, I
     {
         var failures = new List<string>();
 
-        if (!services.IsService(typeof(InboxFeatureRegistration)))
+        if (!services.IsService(typeof(InboxMessagePipeline)))
         {
             failures.Add("Asyncomnia sagas require Inbox processing. Call UseInbox() when configuring Asyncomnia Messaging.");
         }
 
-        if (!services.IsService(typeof(OutboxFeatureRegistration)))
+        if (!services.IsService(typeof(OutboxMessagePipeline)))
         {
             failures.Add("Asyncomnia sagas require Outbox processing. Call UseOutbox() when configuring Asyncomnia Messaging.");
         }
