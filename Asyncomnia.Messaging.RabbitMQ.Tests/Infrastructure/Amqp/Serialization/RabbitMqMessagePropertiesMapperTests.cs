@@ -34,16 +34,15 @@ public sealed class RabbitMqMessagePropertiesMapperTests
     }
 
     [Fact]
-    public void MapToBrokerProperties_WithoutCorrelationId_UsesMessageIdAsCorrelationId()
+    public void MapToBrokerProperties_WithoutCorrelationId_LeavesCorrelationIdEmpty()
     {
-        var messageId = Guid.NewGuid();
-        var metadata = new MessageMetadata(messageId, DateTimeOffset.UtcNow);
+        var metadata = new MessageMetadata(Guid.NewGuid(), DateTimeOffset.UtcNow);
 
         var properties = RabbitMqMessagePropertiesMapper.MapToBrokerProperties(
             typeof(ClientCreatedEvent),
             metadata);
 
-        Assert.Equal(messageId.ToString("D"), properties.CorrelationId);
+        Assert.Null(properties.CorrelationId);
     }
 
     [Fact]
@@ -114,12 +113,23 @@ public sealed class RabbitMqMessagePropertiesMapperTests
     [Theory]
     [InlineData(null)]
     [InlineData("")]
-    [InlineData("invalid-correlation-id")]
-    [InlineData("00000000-0000-0000-0000-000000000000")]
-    public void MapToAsyncomniaProperties_WithInvalidCorrelationId_Throws(string? correlationId)
+    public void MapToAsyncomniaProperties_WithoutCorrelationId_ReturnsMetadataWithoutCorrelationId(string? correlationId)
     {
         var properties = CreateValidProperties();
         properties.CorrelationId = correlationId!;
+
+        var metadata = RabbitMqMessagePropertiesMapper.MapToAsyncomniaProperties(properties);
+
+        Assert.Null(metadata.CorrelationId);
+    }
+
+    [Theory]
+    [InlineData("invalid-correlation-id")]
+    [InlineData("00000000-0000-0000-0000-000000000000")]
+    public void MapToAsyncomniaProperties_WithInvalidCorrelationId_Throws(string correlationId)
+    {
+        var properties = CreateValidProperties();
+        properties.CorrelationId = correlationId;
 
         var exception = Assert.Throws<InvalidOperationException>(
             () => RabbitMqMessagePropertiesMapper.MapToAsyncomniaProperties(properties));

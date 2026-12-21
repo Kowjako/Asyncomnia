@@ -72,6 +72,41 @@ public sealed class RabbitMqMessageConsumerTests
     }
 
     [Fact]
+    public async Task ConsumeAsync_WhenMessageHasNoCorrelationId_PassesContextWithoutCorrelationIdAndAcknowledges()
+    {
+        InboundMessageContext? capturedContext = null;
+        var pipeline = new Mock<IInboundMessagePipeline>(MockBehavior.Strict);
+        pipeline
+            .Setup(x => x.HandleEventAsync<ClientCreatedEvent>(
+                It.IsAny<InboundMessageContext>(),
+                CancellationToken.None))
+            .Callback<InboundMessageContext, CancellationToken>(
+                (context, _) => capturedContext = context)
+            .Returns(Task.CompletedTask);
+        await using var provider = CreateProvider(_ => pipeline.Object);
+        var errorDependencies = CreateErrorStrategy(deadLetteringEnabled: true);
+        var consumer = CreateConsumer(provider, errorDependencies.Strategy);
+        var channel = new Mock<IChannel>(MockBehavior.Strict);
+        channel
+            .Setup(x => x.BasicAckAsync(1, false, CancellationToken.None))
+            .Returns(ValueTask.CompletedTask);
+
+        await consumer.ConsumeAsync(
+            channel.Object,
+            CreateSubscription(),
+            CreateDelivery(
+                new ClientCreatedEvent("Acme"),
+                new MessageMetadata(Guid.NewGuid(), DateTimeOffset.UtcNow)),
+            CancellationToken.None);
+
+        Assert.NotNull(capturedContext);
+        Assert.Null(capturedContext.Metadata.CorrelationId);
+        pipeline.VerifyAll();
+        channel.VerifyAll();
+        errorDependencies.VerifyNoCalls();
+    }
+
+    [Fact]
     public async Task ConsumeAsync_WhenPipelineThrows_DisposesScopeAndNacksWithoutRequeue()
     {
         var expectedException = new InvalidOperationException("handler failed");

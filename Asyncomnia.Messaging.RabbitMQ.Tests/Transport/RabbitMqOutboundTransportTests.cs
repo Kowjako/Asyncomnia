@@ -104,7 +104,7 @@ public sealed class RabbitMqOutboundTransportTests
     }
 
     [Fact]
-    public async Task DispatchAsync_ForCommand_PublishesAsMandatoryAndUsesMessageIdAsCorrelationFallback()
+    public async Task DispatchAsync_ForCommandWithoutCorrelationId_PublishesAsMandatoryWithoutCorrelationId()
     {
         var exchangeCreator =
             new Mock<IRabbitMqExchangeCreator>(MockBehavior.Strict);
@@ -149,9 +149,7 @@ public sealed class RabbitMqOutboundTransportTests
                 publishedBody,
                 typeof(StartLongWorkJobCommand)));
         Assert.NotNull(publishedProperties);
-        Assert.Equal(
-            messageId.ToString("D"),
-            publishedProperties.CorrelationId);
+        Assert.Null(publishedProperties.CorrelationId);
         exchangeCreator.VerifyAll();
         publisher.VerifyAll();
     }

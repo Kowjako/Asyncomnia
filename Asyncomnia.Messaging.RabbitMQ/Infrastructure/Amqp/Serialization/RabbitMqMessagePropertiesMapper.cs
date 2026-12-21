@@ -24,7 +24,7 @@ internal static class RabbitMqMessagePropertiesMapper
             ContentEncoding = Utf8ContentEncoding,
             Type = ClrMessageTypeResolver.GetContractType(messageType),
             MessageId = metadata.MessageId.ToString("D"),
-            CorrelationId = (metadata.CorrelationId ?? metadata.MessageId).ToString("D"),
+            CorrelationId = metadata.CorrelationId?.ToString("D"),
             Timestamp = new AmqpTimestamp(metadata.CreatedAt.ToUnixTimeSeconds()),
             DeliveryMode = DeliveryModes.Persistent
         };
@@ -39,11 +39,6 @@ internal static class RabbitMqMessagePropertiesMapper
             throw new InvalidOperationException($"RabbitMQ message has invalid MessageId: {brokerProperties.MessageId}");
         }
 
-        if (!Guid.TryParse(brokerProperties.CorrelationId, out var correlationId) || correlationId == Guid.Empty)
-        {
-            throw new InvalidOperationException($"RabbitMQ message has invalid CorrelationId: {brokerProperties.CorrelationId}");
-        }
-
         DateTimeOffset createdAt;
 
         try
@@ -55,9 +50,18 @@ internal static class RabbitMqMessagePropertiesMapper
             throw new InvalidOperationException($"RabbitMQ message has invalid Timestamp: {brokerProperties.Timestamp.UnixTime}", exception);
         }
 
-        return new MessageMetadata(messageId, createdAt) 
-        { 
-            CorrelationId = correlationId 
-        };
+        Guid? correlationId = null;
+
+        if (!string.IsNullOrEmpty(brokerProperties.CorrelationId))
+        {
+            if (!Guid.TryParse(brokerProperties.CorrelationId, out var parsed) || parsed == Guid.Empty)
+            {
+                throw new InvalidOperationException($"RabbitMQ message has invalid CorrelationId: {brokerProperties.CorrelationId}");
+            }
+
+            correlationId = parsed;
+        }
+
+        return new MessageMetadata(messageId, createdAt) { CorrelationId = correlationId };
     }
 }
