@@ -302,13 +302,49 @@ public sealed class AsyncomniaStateMachineTests
         Assert.Equal("messageType", exception.ParamName);
     }
 
+    [Fact]
+    public async Task Ignore_RegistersBehaviorThatLeavesSagaUnchanged()
+    {
+        var machine = new TestStateMachine();
+        var submitted = machine.ConfigureState("Submitted");
+        var sagaEvent = RegisterTestEvent(machine);
+
+        machine.ConfigureDuring(submitted, machine.ConfigureIgnore(sagaEvent));
+
+        Assert.True(machine.TryGetBehavior(submitted.Name, typeof(TestEvent), out var behavior));
+        var state = new TestSagaInstance { CurrentState = submitted.Name };
+
+        await behavior!.ExecuteAsync(
+            state,
+            new TestEvent(Guid.NewGuid()),
+            new TestServiceProvider(),
+            default);
+
+        Assert.Equal(submitted.Name, state.CurrentState);
+        Assert.Empty(state.ExecutedActivities);
+    }
+
+    [Fact]
+    public void Ignore_WhenEventBelongsToAnotherMachine_ThrowsInvalidOperationException()
+    {
+        var machine = new TestStateMachine();
+        var otherMachine = new TestStateMachine();
+        RegisterTestEvent(machine);
+        var foreignEvent = RegisterTestEvent(otherMachine);
+
+        var exception = Assert.Throws<InvalidOperationException>(
+            () => machine.ConfigureIgnore(foreignEvent));
+
+        Assert.Contains("does not belong", exception.Message);
+    }
+
     private static SagaEvent<TestEvent> RegisterTestEvent(TestStateMachine machine)
     {
         return machine.ConfigureEvent<TestEvent>(
             eventConfiguration => eventConfiguration.CorrelateById(message => message.SagaId));
     }
 
-    private static SagaBehaviorConfiguration<TestSagaInstance, TestEvent> CreateTestEventBehavior(
+    private static SagaMessageBehaviorConfiguration<TestSagaInstance, TestEvent> CreateTestEventBehavior(
         TestStateMachine machine)
     {
         return machine.ConfigureWhen(RegisterTestEvent(machine));

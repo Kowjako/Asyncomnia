@@ -1,8 +1,4 @@
-﻿using System.Text.Json.Nodes;
-
-namespace Asyncomnia.Messaging.Sagas;
-
-public record SagaInstanceSnapshot(string CurrentState, JsonObject Data);
+﻿namespace Asyncomnia.Messaging.Sagas;
 
 public interface ISagaUpcaster<TSagaInstance> where TSagaInstance : AsyncomniaSagaInstance
 {

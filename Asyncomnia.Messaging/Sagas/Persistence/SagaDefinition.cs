@@ -1,6 +1,4 @@
-﻿using Asyncomnia.Messaging.Sagas;
-
-namespace Asyncomnia.Messaging.Sagas.Persistence;
+﻿namespace Asyncomnia.Messaging.Sagas.Persistence;
 
 public interface ISagaDefinition
 {

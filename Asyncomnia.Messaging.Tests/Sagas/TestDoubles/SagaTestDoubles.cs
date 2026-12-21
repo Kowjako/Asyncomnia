@@ -35,11 +35,18 @@ internal sealed class TestStateMachine : AsyncomniaStateMachine<TestSagaInstance
         return Event(configuration);
     }
 
-    public SagaBehaviorConfiguration<TestSagaInstance, TMessage> ConfigureWhen<TMessage>(
+    public SagaMessageBehaviorConfiguration<TestSagaInstance, TMessage> ConfigureWhen<TMessage>(
         SagaEvent<TMessage> @event)
         where TMessage : class, IMessage
     {
         return When(@event);
+    }
+
+    public SagaBehaviorConfiguration<TestSagaInstance> ConfigureIgnore<TMessage>(
+        SagaEvent<TMessage> @event)
+        where TMessage : class, IMessage
+    {
+        return Ignore(@event);
     }
 
     public CompositeEvent ConfigureCompositeEvent(

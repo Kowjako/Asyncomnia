@@ -10,7 +10,7 @@ public abstract class AsyncomniaStateMachine<TSagaInstance> where TSagaInstance 
     private readonly List<CompositeEvent<TSagaInstance>> _compositeEvents = new();
 
     // behaviors
-    private readonly Dictionary<BehaviorKey, SagaMessageBehaviorConfiguration<TSagaInstance>> _behaviors = new();
+    private readonly Dictionary<BehaviorKey, ISagaMessageBehaviorConfiguration<TSagaInstance>> _behaviors = new();
     private readonly Dictionary<CompositeBehaviorKey, SagaCompositeBehaviorConfiguration<TSagaInstance>> _compositeBehaviors = new();
 
     public IReadOnlyList<State> States => _states.Values.ToArray();
@@ -108,7 +108,7 @@ public abstract class AsyncomniaStateMachine<TSagaInstance> where TSagaInstance 
         RegisterBehaviors(state, behaviors);
     }
 
-    protected SagaBehaviorConfiguration<TSagaInstance, TMessage> When<TMessage>(SagaEvent<TMessage> @event) where TMessage : class, IMessage
+    protected SagaMessageBehaviorConfiguration<TSagaInstance, TMessage> When<TMessage>(SagaEvent<TMessage> @event) where TMessage : class, IMessage
     {
         ArgumentNullException.ThrowIfNull(@event);
 
@@ -124,7 +124,7 @@ public abstract class AsyncomniaStateMachine<TSagaInstance> where TSagaInstance 
                 $"The provided event for message type '{typeof(TMessage).FullName}' does not belong to state machine '{GetType().FullName}'.");
         }
 
-        return new SagaBehaviorConfiguration<TSagaInstance, TMessage>(@event, States);
+        return new SagaMessageBehaviorConfiguration<TSagaInstance, TMessage>(States);
     }
 
     protected SagaCompositeBehaviorConfiguration<TSagaInstance> When(CompositeEvent @event)
@@ -147,24 +147,12 @@ public abstract class AsyncomniaStateMachine<TSagaInstance> where TSagaInstance 
 
     protected SagaBehaviorConfiguration<TSagaInstance> Ignore<TMessage>(SagaEvent<TMessage> @event) where TMessage: class, IMessage
     {
-        ArgumentNullException.ThrowIfNull(@event);
-
-        if (!_events.ContainsKey(typeof(TMessage)))
-        {
-            throw new InvalidOperationException(
-                $"Event for message type '{typeof(TMessage).FullName}' is not registered in state machine '{GetType().FullName}'.");
-        }
-
-        if (!ReferenceEquals(@event, _events[typeof(TMessage)]))
-        {
-            throw new InvalidOperationException(
-                $"The provided event for message type '{typeof(TMessage).FullName}' does not belong to state machine '{GetType().FullName}'.");
-        }
-
-        return new SagaBehaviorEmptyConfiguration<TSagaInstance, TMessage>();
+        // An ignored event is a behavior without activities.
+        // Returned as the marker type, so no activities can be chained after Ignore().
+        return When(@event);
     }
 
-    internal bool TryGetBehavior(string currentState, Type messageType, out SagaMessageBehaviorConfiguration<TSagaInstance>? behavior)
+    internal bool TryGetBehavior(string currentState, Type messageType, out ISagaMessageBehaviorConfiguration<TSagaInstance>? behavior)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(currentState);
         ArgumentNullException.ThrowIfNull(messageType);
@@ -251,7 +239,7 @@ public abstract class AsyncomniaStateMachine<TSagaInstance> where TSagaInstance 
         foreach (var definition in definitions)
         {
             // Typical events, commands
-            if (definition is SagaMessageBehaviorConfiguration<TSagaInstance> messageBehaviorConfiguration)
+            if (definition is ISagaMessageBehaviorConfiguration<TSagaInstance> messageBehaviorConfiguration)
             {
                 // [state + event]: {behavior(list of activities)}
                 // So we can have behavior (list of activities) for [Initial + Event1], [Initial + Event2] etc.
@@ -276,7 +264,7 @@ public abstract class AsyncomniaStateMachine<TSagaInstance> where TSagaInstance 
             else
             {
                 throw new InvalidOperationException(
-                    $"BehaviorConfiguration should be: {typeof(SagaMessageBehaviorConfiguration<TSagaInstance>)} or {typeof(SagaCompositeBehaviorConfiguration<TSagaInstance>)}");
+                    $"BehaviorConfiguration should be: When() or Ignore()");
             }
         }
     }

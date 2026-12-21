@@ -3,26 +3,13 @@ using Asyncomnia.Messaging.Tests.Sagas.TestDoubles;
 
 namespace Asyncomnia.Messaging.Tests.Sagas.StateMachine.Behavior;
 
-public sealed class SagaBehaviorConfigurationTests
+public sealed class SagaMessageBehaviorConfigurationTests
 {
-    [Fact]
-    public void Constructor_WhenSagaEventIsNull_ThrowsArgumentNullException()
-    {
-        var exception = Assert.Throws<ArgumentNullException>(() =>
-            new SagaBehaviorConfiguration<TestSagaInstance, TestEvent>(
-                null!,
-                [State.Initial, State.Final]));
-
-        Assert.Equal("sagaEvent", exception.ParamName);
-    }
-
     [Fact]
     public void Constructor_WhenRegisteredStatesIsNull_ThrowsArgumentNullException()
     {
         var exception = Assert.Throws<ArgumentNullException>(() =>
-            new SagaBehaviorConfiguration<TestSagaInstance, TestEvent>(
-                CreateSagaEvent(),
-                null!));
+            new SagaMessageBehaviorConfiguration<TestSagaInstance, TestEvent>(null!));
 
         Assert.Equal("registeredStates", exception.ParamName);
     }
@@ -428,7 +415,7 @@ public sealed class SagaBehaviorConfigurationTests
         SagaContext<TestSagaInstance, TestEvent>? capturedContext = null;
         behavior.Then(context => capturedContext = context);
 
-        await behavior.ExecuteAsync(
+        await AsMessageBehavior(behavior).ExecuteAsync(
             state,
             message,
             serviceProvider,
@@ -448,7 +435,7 @@ public sealed class SagaBehaviorConfigurationTests
         var behavior = CreateBehavior();
 
         var exception = await Assert.ThrowsAsync<ArgumentNullException>(
-            () => behavior.ExecuteAsync(
+            () => AsMessageBehavior(behavior).ExecuteAsync(
                 null!,
                 new TestEvent(Guid.NewGuid()),
                 new TestServiceProvider(),
@@ -463,7 +450,7 @@ public sealed class SagaBehaviorConfigurationTests
         var behavior = CreateBehavior();
 
         var exception = await Assert.ThrowsAsync<ArgumentNullException>(
-            () => behavior.ExecuteAsync(
+            () => AsMessageBehavior(behavior).ExecuteAsync(
                 new TestSagaInstance(),
                 null!,
                 new TestServiceProvider(),
@@ -478,7 +465,7 @@ public sealed class SagaBehaviorConfigurationTests
         var behavior = CreateBehavior();
 
         var exception = await Assert.ThrowsAsync<ArgumentException>(
-            () => behavior.ExecuteAsync(
+            () => AsMessageBehavior(behavior).ExecuteAsync(
                 new TestSagaInstance(),
                 new SecondTestEvent(Guid.NewGuid()),
                 new TestServiceProvider(),
@@ -495,7 +482,7 @@ public sealed class SagaBehaviorConfigurationTests
         var behavior = CreateBehavior();
 
         var exception = await Assert.ThrowsAsync<ArgumentNullException>(
-            () => behavior.ExecuteAsync(
+            () => AsMessageBehavior(behavior).ExecuteAsync(
                 new TestSagaInstance(),
                 new TestEvent(Guid.NewGuid()),
                 null!,
@@ -514,7 +501,7 @@ public sealed class SagaBehaviorConfigurationTests
         cancellationTokenSource.Cancel();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            behavior.ExecuteAsync(
+            AsMessageBehavior(behavior).ExecuteAsync(
                 state,
                 new TestEvent(Guid.NewGuid()),
                 new TestServiceProvider(),
@@ -537,7 +524,7 @@ public sealed class SagaBehaviorConfigurationTests
         var state = new TestSagaInstance();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            behavior.ExecuteAsync(
+            AsMessageBehavior(behavior).ExecuteAsync(
                 state,
                 new TestEvent(Guid.NewGuid()),
                 new TestServiceProvider(),
@@ -563,7 +550,7 @@ public sealed class SagaBehaviorConfigurationTests
         var state = new TestSagaInstance();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            behavior.ExecuteAsync(
+            AsMessageBehavior(behavior).ExecuteAsync(
                 state,
                 new TestEvent(Guid.NewGuid()),
                 new TestServiceProvider(),
@@ -588,26 +575,26 @@ public sealed class SagaBehaviorConfigurationTests
         Assert.Empty(state.ExecutedActivities);
     }
 
-    private static SagaBehaviorConfiguration<TestSagaInstance, TestEvent> CreateBehavior(
+    private static SagaMessageBehaviorConfiguration<TestSagaInstance, TestEvent> CreateBehavior(
         params State[] additionalStates)
     {
         State[] registeredStates = [State.Initial, State.Final, .. additionalStates];
 
-        return new SagaBehaviorConfiguration<TestSagaInstance, TestEvent>(
-            CreateSagaEvent(),
-            registeredStates);
+        return new SagaMessageBehaviorConfiguration<TestSagaInstance, TestEvent>(registeredStates);
     }
 
-    private static SagaEvent<TestEvent> CreateSagaEvent()
+    // Behaviors are executed through the internal interface, the same way SagaRuntime executes them
+    private static ISagaMessageBehaviorConfiguration<TestSagaInstance> AsMessageBehavior(
+        SagaMessageBehaviorConfiguration<TestSagaInstance, TestEvent> behavior)
     {
-        return new SagaEvent<TestEvent>((message, _) => message.SagaId);
+        return behavior;
     }
 
     private static Task ExecuteAsync(
-        SagaBehaviorConfiguration<TestSagaInstance, TestEvent> behavior,
+        SagaMessageBehaviorConfiguration<TestSagaInstance, TestEvent> behavior,
         TestSagaInstance state)
     {
-        return behavior.ExecuteAsync(
+        return AsMessageBehavior(behavior).ExecuteAsync(
             state,
             new TestEvent(Guid.NewGuid()),
             new TestServiceProvider(),
