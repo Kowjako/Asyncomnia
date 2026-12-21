@@ -1,3 +1,4 @@
+using Asyncomnia.Messaging.Inbound;
 using Asyncomnia.Messaging.Retry;
 using Asyncomnia.Messaging.Tests.TestDoubles;
 using Microsoft.Extensions.Logging;
@@ -14,8 +15,7 @@ public sealed class InMemoryRetryExecutorTests
         var executor = CreateExecutor(new InMemoryRetryOptions());
 
         await executor.ExecuteAsync(
-            CreateEnvelope(),
-            typeof(TestHandler),
+            CreateContext(),
             _ =>
             {
                 attempts++;
@@ -35,8 +35,7 @@ public sealed class InMemoryRetryExecutorTests
         var executor = CreateExecutor(options, logger: logger);
 
         await executor.ExecuteAsync(
-            CreateEnvelope(),
-            typeof(TestHandler),
+            CreateContext(),
             _ =>
             {
                 attempts++;
@@ -72,8 +71,7 @@ public sealed class InMemoryRetryExecutorTests
         var executor = CreateExecutor(options, timeProvider);
 
         var execution = executor.ExecuteAsync(
-            CreateEnvelope(),
-            typeof(TestHandler),
+            CreateContext(),
             _ =>
             {
                 attempts++;
@@ -111,8 +109,7 @@ public sealed class InMemoryRetryExecutorTests
 
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(
             () => executor.ExecuteAsync(
-                CreateEnvelope(),
-                typeof(TestHandler),
+                CreateContext(),
                 _ =>
                 {
                     attempts++;
@@ -142,8 +139,7 @@ public sealed class InMemoryRetryExecutorTests
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
             () => executor.ExecuteAsync(
-                CreateEnvelope(),
-                typeof(TestHandler),
+                CreateContext(),
                 _ =>
                 {
                     attempts++;
@@ -165,8 +161,7 @@ public sealed class InMemoryRetryExecutorTests
         using var cancellationTokenSource = new CancellationTokenSource();
 
         var execution = executor.ExecuteAsync(
-            CreateEnvelope(),
-            typeof(TestHandler),
+            CreateContext(),
             _ =>
             {
                 attempts++;
@@ -194,12 +189,14 @@ public sealed class InMemoryRetryExecutorTests
             logger);
     }
 
-    private static MessageEnvelope<TestEvent> CreateEnvelope()
+    private static InboundMessageContext CreateContext()
     {
-        return TestEnvelopeFactory.Create(new TestEvent("value"));
-    }
+        var envelope = TestEnvelopeFactory.Create(new TestEvent("value"));
 
-    private sealed class TestHandler
-    {
+        return new InboundMessageContext(
+            "events/tests/subscription/test-service",
+            "Asyncomnia.Messaging.Tests.TestDoubles.TestEvent, Asyncomnia.Messaging.Tests",
+            envelope.Message,
+            envelope.Metadata);
     }
 }

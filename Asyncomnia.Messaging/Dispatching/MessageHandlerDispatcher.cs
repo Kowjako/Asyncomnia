@@ -1,5 +1,4 @@
 ﻿using Asyncomnia.Messaging.Handlers;
-using Asyncomnia.Messaging.Retry;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Asyncomnia.Messaging.Dispatching;
@@ -13,7 +12,7 @@ public interface IMessageHandlerDispatcher
         where TCommand : class, ICommand;
 }
 
-internal sealed class MessageHandlerDispatcher(IServiceProvider serviceProvider, IInMemoryRetryExecutor retryExecutor) : IMessageHandlerDispatcher
+internal sealed class MessageHandlerDispatcher(IServiceProvider serviceProvider) : IMessageHandlerDispatcher
 {
     public async Task DispatchEventAsync<TEvent>(MessageEnvelope<TEvent> envelope, CancellationToken ct = default)
         where TEvent: class, IEvent
@@ -29,12 +28,11 @@ internal sealed class MessageHandlerDispatcher(IServiceProvider serviceProvider,
 
         foreach (var handler in handlers)
         {
-            await retryExecutor.ExecuteAsync(envelope, handler.GetType(),
-                retryToken => handler.HandleAsync(envelope.Message, envelope.Metadata, retryToken), ct);
+            await handler.HandleAsync(envelope.Message, envelope.Metadata, ct);
         }
     }
 
-    public async Task DispatchCommandAsync<TCommand>(MessageEnvelope<TCommand> envelope, CancellationToken ct = default)
+    public Task DispatchCommandAsync<TCommand>(MessageEnvelope<TCommand> envelope, CancellationToken ct = default)
         where TCommand: class, ICommand
     {
         ArgumentNullException.ThrowIfNull(envelope, nameof(envelope));
@@ -51,7 +49,6 @@ internal sealed class MessageHandlerDispatcher(IServiceProvider serviceProvider,
             throw new InvalidOperationException($"More than one command handler is registered for '{typeof(TCommand).FullName}'");
         }
 
-        await retryExecutor.ExecuteAsync(envelope, handlers[0].GetType(),
-            retryToken => handlers[0].HandleAsync(envelope.Message, envelope.Metadata, retryToken), ct);
+        return handlers[0].HandleAsync(envelope.Message, envelope.Metadata, ct);
     }
 }

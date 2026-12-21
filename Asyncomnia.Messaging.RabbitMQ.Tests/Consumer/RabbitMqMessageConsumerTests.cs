@@ -10,6 +10,7 @@ using Asyncomnia.Messaging.RabbitMQ.Consumer.Unhandled;
 using Asyncomnia.Messaging.RabbitMQ.Infrastructure.Amqp.Publishing;
 using Asyncomnia.Messaging.RabbitMQ.Infrastructure.Amqp.Serialization;
 using Asyncomnia.Messaging.RabbitMQ.Tests.TestDoubles;
+using Asyncomnia.Messaging.Retry;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -432,13 +433,17 @@ public sealed class RabbitMqMessageConsumerTests
     public async Task ConsumeAsync_WhenProcessingIsCancelled_NacksWithRequeueWithoutErrorStrategy()
     {
         using var cancellationTokenSource = new CancellationTokenSource();
-        cancellationTokenSource.Cancel();
         var pipeline = new Mock<IInboundMessagePipeline>(MockBehavior.Strict);
         pipeline
             .Setup(x => x.HandleEventAsync<ClientCreatedEvent>(
                 It.IsAny<InboundMessageContext>(),
                 cancellationTokenSource.Token))
-            .Returns(Task.FromCanceled(cancellationTokenSource.Token));
+            .Returns(() =>
+            {
+                // Shutdown is requested while the message is being processed
+                cancellationTokenSource.Cancel();
+                return Task.FromCanceled(cancellationTokenSource.Token);
+            });
         await using var provider = CreateProvider(_ => pipeline.Object);
         var errorDependencies = CreateErrorStrategy(deadLetteringEnabled: true);
         var consumer = CreateConsumer(provider, errorDependencies.Strategy);
@@ -454,6 +459,35 @@ public sealed class RabbitMqMessageConsumerTests
             cancellationTokenSource.Token);
 
         pipeline.VerifyAll();
+        channel.VerifyAll();
+        errorDependencies.VerifyNoCalls();
+    }
+
+    [Fact]
+    public async Task ConsumeAsync_WhenTokenIsAlreadyCancelled_DoesNotProcessMessageAndNacksWithRequeue()
+    {
+        using var cancellationTokenSource = new CancellationTokenSource();
+        cancellationTokenSource.Cancel();
+        var createdPipelines = 0;
+        await using var provider = CreateProvider(_ =>
+        {
+            createdPipelines++;
+            return new DisposableInboundMessagePipeline();
+        });
+        var errorDependencies = CreateErrorStrategy(deadLetteringEnabled: true);
+        var consumer = CreateConsumer(provider, errorDependencies.Strategy);
+        var channel = new Mock<IChannel>(MockBehavior.Strict);
+        channel
+            .Setup(x => x.BasicNackAsync(1, false, true, CancellationToken.None))
+            .Returns(ValueTask.CompletedTask);
+
+        await consumer.ConsumeAsync(
+            channel.Object,
+            CreateSubscription(),
+            CreateDelivery(new ClientCreatedEvent("Acme"), cancellationToken: cancellationTokenSource.Token),
+            cancellationTokenSource.Token);
+
+        Assert.Equal(0, createdPipelines);
         channel.VerifyAll();
         errorDependencies.VerifyNoCalls();
     }
@@ -661,6 +695,120 @@ public sealed class RabbitMqMessageConsumerTests
         errorDependencies.VerifyNoCalls();
     }
 
+    [Fact]
+    public async Task ConsumeAsync_WhenInMemoryRetrySucceeds_UsesNewScopeForEachAttemptAndAcknowledges()
+    {
+        var instances = new List<DisposableInboundMessagePipeline>();
+        await using var provider = CreateProvider(_ =>
+        {
+            var pipeline = new DisposableInboundMessagePipeline(
+                instances.Count == 0 ? new InvalidOperationException("transient failure") : null);
+            instances.Add(pipeline);
+            return pipeline;
+        });
+        var retryOptions = new InMemoryRetryOptions();
+        retryOptions.Immediately(2);
+        var errorDependencies = CreateErrorStrategy(deadLetteringEnabled: false);
+        var consumer = CreateConsumer(provider, errorDependencies.Strategy, retryOptions: retryOptions);
+        var channel = new Mock<IChannel>(MockBehavior.Strict);
+        channel
+            .Setup(x => x.BasicAckAsync(1, false, CancellationToken.None))
+            .Returns(ValueTask.CompletedTask);
+
+        await consumer.ConsumeAsync(
+            channel.Object,
+            CreateSubscription(),
+            CreateDelivery(new ClientCreatedEvent("Acme")),
+            CancellationToken.None);
+
+        Assert.Equal(2, instances.Count);
+        Assert.NotSame(instances[0], instances[1]);
+        Assert.All(instances, pipeline => Assert.True(pipeline.IsDisposed));
+        channel.VerifyAll();
+        errorDependencies.VerifyNoCalls();
+    }
+
+    [Fact]
+    public async Task ConsumeAsync_WhenInMemoryRetriesAreExhausted_InvokesErrorStrategyOnce()
+    {
+        var expectedException = new InvalidOperationException("handler failed");
+        var instances = new List<DisposableInboundMessagePipeline>();
+        await using var provider = CreateProvider(_ =>
+        {
+            var pipeline = new DisposableInboundMessagePipeline(expectedException);
+            instances.Add(pipeline);
+            return pipeline;
+        });
+        var retryOptions = new InMemoryRetryOptions();
+        retryOptions.Immediately(2);
+        var errorDependencies = CreateErrorStrategy(deadLetteringEnabled: false);
+        errorDependencies.DelayedRetryPublisher
+            .Setup(x => x.TryPublishAsync(
+                It.IsAny<RabbitMqConsumeContext>(),
+                CancellationToken.None))
+            .ReturnsAsync(false);
+        var consumer = CreateConsumer(provider, errorDependencies.Strategy, retryOptions: retryOptions);
+        var channel = new Mock<IChannel>(MockBehavior.Strict);
+        channel
+            .Setup(x => x.BasicNackAsync(1, false, false, CancellationToken.None))
+            .Returns(ValueTask.CompletedTask);
+
+        await consumer.ConsumeAsync(
+            channel.Object,
+            CreateSubscription(),
+            CreateDelivery(new ClientCreatedEvent("Acme")),
+            CancellationToken.None);
+
+        Assert.Equal(3, instances.Count);
+        Assert.All(instances, pipeline => Assert.True(pipeline.IsDisposed));
+        errorDependencies.DelayedRetryPublisher.Verify(
+            x => x.TryPublishAsync(
+                It.IsAny<RabbitMqConsumeContext>(),
+                CancellationToken.None),
+            Times.Once);
+        errorDependencies.DeadLetterPublisher.VerifyNoOtherCalls();
+        channel.VerifyAll();
+    }
+
+    [Fact]
+    public async Task ConsumeAsync_WhenWaitingForInMemoryRetry_PreviousAttemptScopeIsAlreadyDisposed()
+    {
+        var instances = new List<DisposableInboundMessagePipeline>();
+        await using var provider = CreateProvider(_ =>
+        {
+            var pipeline = new DisposableInboundMessagePipeline(
+                instances.Count == 0 ? new InvalidOperationException("transient failure") : null);
+            instances.Add(pipeline);
+            return pipeline;
+        });
+        bool? firstScopeDisposedBeforeDelay = null;
+        var timeProvider = new DelayObservingTimeProvider(() =>
+            firstScopeDisposedBeforeDelay = Assert.Single(instances).IsDisposed);
+        var retryOptions = new InMemoryRetryOptions();
+        retryOptions.Intervals(TimeSpan.FromMinutes(1));
+        var errorDependencies = CreateErrorStrategy(deadLetteringEnabled: false);
+        var consumer = CreateConsumer(
+            provider,
+            errorDependencies.Strategy,
+            retryOptions: retryOptions,
+            timeProvider: timeProvider);
+        var channel = new Mock<IChannel>(MockBehavior.Strict);
+        channel
+            .Setup(x => x.BasicAckAsync(1, false, CancellationToken.None))
+            .Returns(ValueTask.CompletedTask);
+
+        await consumer.ConsumeAsync(
+            channel.Object,
+            CreateSubscription(),
+            CreateDelivery(new ClientCreatedEvent("Acme")),
+            CancellationToken.None);
+
+        Assert.True(firstScopeDisposedBeforeDelay);
+        Assert.Equal(2, instances.Count);
+        channel.VerifyAll();
+        errorDependencies.VerifyNoCalls();
+    }
+
     private static ServiceProvider CreateProvider(
         Func<IServiceProvider, IInboundMessagePipeline> pipelineFactory)
     {
@@ -674,16 +822,23 @@ public sealed class RabbitMqMessageConsumerTests
     private static RabbitMqMessageConsumer CreateConsumer(
         ServiceProvider provider,
         RabbitMqConsumeErrorStrategy errorStrategy,
-        RabbitMqUnhandledMessageStrategy? unhandledStrategy = null)
+        RabbitMqUnhandledMessageStrategy? unhandledStrategy = null,
+        InMemoryRetryOptions? retryOptions = null,
+        TimeProvider? timeProvider = null)
     {
         unhandledStrategy ??= new RabbitMqUnhandledMessageStrategy(
             NullLogger<RabbitMqUnhandledMessageStrategy>.Instance,
             new RabbitMqUnhandledRouteResolver(),
             new Mock<IRabbitMqPublisher>(MockBehavior.Strict).Object);
 
+        var retryExecutor = new InMemoryRetryExecutor(
+            Options.Create(retryOptions ?? new InMemoryRetryOptions()),
+            timeProvider ?? TimeProvider.System);
+
         return new RabbitMqMessageConsumer(
             provider.GetRequiredService<IServiceScopeFactory>(),
             new MessageJsonSerializer(),
+            retryExecutor,
             provider.GetRequiredService<IMessageDispatchCatalog>(),
             errorStrategy,
             unhandledStrategy);
@@ -827,6 +982,16 @@ public sealed class RabbitMqMessageConsumerTests
         {
             IsDisposed = true;
             return ValueTask.CompletedTask;
+        }
+    }
+
+    // Observes the moment an in-memory retry delay starts and completes the delay immediately
+    private sealed class DelayObservingTimeProvider(Action onDelayStarted) : TimeProvider
+    {
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            onDelayStarted();
+            return base.CreateTimer(callback, state, TimeSpan.Zero, period);
         }
     }
 }

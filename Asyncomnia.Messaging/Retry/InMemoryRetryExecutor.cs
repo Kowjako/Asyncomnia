@@ -1,4 +1,5 @@
-﻿using Microsoft.Extensions.Logging;
+﻿using Asyncomnia.Messaging.Inbound;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
@@ -6,8 +7,7 @@ namespace Asyncomnia.Messaging.Retry;
 
 internal interface IInMemoryRetryExecutor
 {
-    Task ExecuteAsync<TMessage>(MessageEnvelope<TMessage> envelope, Type handlerType, Func<CancellationToken, Task> operation, CancellationToken token = default)
-        where TMessage : class, IMessage;
+    Task ExecuteAsync(InboundMessageContext context, Func<CancellationToken, Task> attempt, CancellationToken token = default);
 }
 
 internal sealed class InMemoryRetryExecutor(IOptions<InMemoryRetryOptions> options, TimeProvider timeProvider, ILogger<InMemoryRetryExecutor>? logger = null) : IInMemoryRetryExecutor
@@ -20,36 +20,36 @@ internal sealed class InMemoryRetryExecutor(IOptions<InMemoryRetryOptions> optio
 
     private readonly ILogger<InMemoryRetryExecutor> _logger = logger ?? NullLogger<InMemoryRetryExecutor>.Instance;
 
-    public async Task ExecuteAsync<TMessage>(MessageEnvelope<TMessage> envelope, Type handlerType, Func<CancellationToken, Task> operation, CancellationToken token = default)
-        where TMessage : class, IMessage
+    public async Task ExecuteAsync(InboundMessageContext context, Func<CancellationToken, Task> attempt, CancellationToken token = default)
     {
-        ArgumentNullException.ThrowIfNull(envelope);
-        ArgumentNullException.ThrowIfNull(handlerType);
-        ArgumentNullException.ThrowIfNull(operation);
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(attempt);
 
-        for (var attempt = 0; ; attempt++)
+        // No loop condition on purpose: the loop ends by returning on success, or by the last exception
+        // escaping the catch filter once all retries are used (keeps the original stack trace).
+        for (var attemptIndex = 0; ; attemptIndex++)
         {
             token.ThrowIfCancellationRequested();
 
             try
             {
-                await operation(token);
+                await attempt(token);
                 return;
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
                 throw;
             }
-            catch (Exception exception) when (attempt < _delays.Count)
+            catch (Exception exception) when (attemptIndex < _delays.Count)
             {
-                var retryNumber = attempt + 1;
-                var delay = _delays[attempt];
+                var retryNumber = attemptIndex + 1;
+                var delay = _delays[attemptIndex];
 
                 _logger.LogWarning(exception,
-                    "Handler {HandlerType} failed while processing message {MessageType} with ID {MessageId}. In-memory retry {RetryNumber}/{RetryCount} will run after {RetryDelay}",
-                    handlerType.FullName,
-                    typeof(TMessage).FullName,
-                    envelope.Metadata.MessageId,
+                    "Processing of message {ContractType} with ID {MessageId} by consumer {ConsumerId} failed. In-memory retry {RetryNumber}/{RetryCount} will run after {RetryDelay}",
+                    context.ContractType,
+                    context.Metadata.MessageId,
+                    context.ConsumerId,
                     retryNumber,
                     _delays.Count,
                     delay);

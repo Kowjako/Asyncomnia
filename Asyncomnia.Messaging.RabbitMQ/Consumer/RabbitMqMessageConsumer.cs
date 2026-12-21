@@ -5,6 +5,7 @@ using Asyncomnia.Messaging.Internal.Serialization;
 using Asyncomnia.Messaging.RabbitMQ.Consumer.DeadLettering;
 using Asyncomnia.Messaging.RabbitMQ.Consumer.Unhandled;
 using Asyncomnia.Messaging.RabbitMQ.Infrastructure.Amqp.Serialization;
+using Asyncomnia.Messaging.Retry;
 using Microsoft.Extensions.DependencyInjection;
 using RabbitMQ.Client;
 using RabbitMQ.Client.Events;
@@ -14,6 +15,7 @@ namespace Asyncomnia.Messaging.RabbitMQ.Consumer;
 internal sealed class RabbitMqMessageConsumer(
     IServiceScopeFactory scopeFactory,
     MessageJsonSerializer messageSerializer,
+    IInMemoryRetryExecutor retryExecutor,
     IMessageDispatchCatalog dispatchCatalog,
     RabbitMqConsumeErrorStrategy errorStrategy,
     RabbitMqUnhandledMessageStrategy unhandledStrategy) 
@@ -32,6 +34,9 @@ internal sealed class RabbitMqMessageConsumer(
 
     private readonly RabbitMqUnhandledMessageStrategy _unhandledStrategy = unhandledStrategy
        ?? throw new ArgumentNullException(nameof(unhandledStrategy));
+
+    private readonly IInMemoryRetryExecutor _retryExecutor = retryExecutor
+        ?? throw new ArgumentNullException(nameof(retryExecutor));
 
     // we are using class as key, so use referenceEqualityComparer to distinguish instances.
     private readonly ConcurrentDictionary<IChannel, SemaphoreSlim> _channelLocks = new(ReferenceEqualityComparer.Instance);
@@ -117,10 +122,18 @@ internal sealed class RabbitMqMessageConsumer(
 
         var context = new InboundMessageContext(subscription.QueueName, contractType, message, metadata);
 
-        await using var scope = _scopeFactory.CreateAsyncScope();
+        // Each in-memory retry attempt runs in its own DI scope, so it gets a fresh DbContext,
+        // transaction and inbox entry. A failed attempt is rolled back as a whole, so its database
+        // writes or tracked EF changes (including outbox messages) never leak into the next attempt.
+        // The delay between attempts happens after the scope is disposed, so no locks are held while waiting.
+        await _retryExecutor.ExecuteAsync(context, async attemptToken =>
+        {
+            await using var scope = _scopeFactory.CreateAsyncScope();
 
-        var pipeline = scope.ServiceProvider.GetRequiredService<IInboundMessagePipeline>();
-        await descriptor.DispatchAsync(pipeline, context, token);
+            var pipeline = scope.ServiceProvider.GetRequiredService<IInboundMessagePipeline>();
+            await descriptor.DispatchAsync(pipeline, context, attemptToken);
+
+        }, token);
 
         return AckResponse.Ack;
     }

@@ -8,6 +8,7 @@ using Asyncomnia.Messaging.RabbitMQ.Consumer.Retry;
 using Asyncomnia.Messaging.RabbitMQ.Consumer.Unhandled;
 using Asyncomnia.Messaging.RabbitMQ.Infrastructure.Amqp.Channels;
 using Asyncomnia.Messaging.RabbitMQ.Infrastructure.Amqp.Publishing;
+using Asyncomnia.Messaging.Retry;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -161,6 +162,7 @@ public sealed class RabbitMqQueueConsumerFactoryTests
         var messageConsumer = new RabbitMqMessageConsumer(
             provider.GetRequiredService<IServiceScopeFactory>(),
             new MessageJsonSerializer(),
+            new InMemoryRetryExecutor(Options.Create(new InMemoryRetryOptions()), TimeProvider.System),
             new MessageDispatchCatalog([]),
             errorStrategy,
             unhandledStrategy);
