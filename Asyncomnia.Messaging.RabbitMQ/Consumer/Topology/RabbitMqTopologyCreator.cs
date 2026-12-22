@@ -64,7 +64,7 @@ internal sealed class RabbitMqTopologyCreator(
                 noWait: false,
                 cancellationToken: token);
 
-            foreach (var routingKey in sub.Bindings.Values.Distinct(StringComparer.Ordinal).OrderBy(key => key, StringComparer.Ordinal))
+            foreach (var routingKey in sub.Bindings.Values.OrderBy(key => key, StringComparer.Ordinal))
             {
                 await channel.QueueBindAsync(
                     queue: sub.QueueName,

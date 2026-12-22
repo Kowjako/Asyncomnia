@@ -232,6 +232,110 @@ public sealed class OutboxBatchProcessorTests
         Assert.Contains(claimedMessage.LeaseId.ToString(), entry.Message);
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public async Task ProcessBatchAsync_WhenCompletionThrowsAfterDispatch_LogsWarningWithoutSchedulingRetryOrFailing(int attemptNumber)
+    {
+        var options = new OutboxOptions();
+        options.ConfigureRetryPolicy(3, options.RetryDelay);
+        var claimedMessage = CreateClaimedMessage(attemptNumber: attemptNumber);
+        var store = CreateStoreReturning(options, claimedMessage);
+        var transport = new Mock<IOutboundTransport>(MockBehavior.Strict);
+        var logger = new CapturingLogger<OutboxBatchProcessor>();
+        var completionException = new InvalidOperationException("Database unavailable");
+        transport
+            .Setup(x => x.DispatchAsync(It.IsAny<OutboundMessage>(), It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+        store
+            .Setup(x => x.CompleteAsync(
+                claimedMessage.Message.MessageId,
+                claimedMessage.LeaseId,
+                It.IsAny<CancellationToken>()))
+            .ThrowsAsync(completionException);
+        var processor = CreateProcessor(store.Object, transport.Object, options, logger);
+
+        var processedCount = await processor.ProcessBatchAsync();
+
+        Assert.Equal(1, processedCount);
+        store.Verify(
+            x => x.ScheduleRetryAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+        store.Verify(
+            x => x.FailAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+        var entry = Assert.Single(logger.Entries);
+        Assert.Equal(LogLevel.Warning, entry.LogLevel);
+        Assert.Same(completionException, entry.Exception);
+        Assert.Contains(claimedMessage.Message.MessageId.ToString(), entry.Message);
+        Assert.Contains(claimedMessage.LeaseId.ToString(), entry.Message);
+    }
+
+    [Fact]
+    public async Task ProcessBatchAsync_WhenCompletionThrows_ProcessesRemainingMessagesInBatch()
+    {
+        var options = new OutboxOptions();
+        var firstMessage = CreateClaimedMessage();
+        var secondMessage = CreateClaimedMessage();
+        var store = new Mock<IOutboxStore>(MockBehavior.Strict);
+        var transport = new Mock<IOutboundTransport>(MockBehavior.Strict);
+        var dispatchedMessageIds = new List<Guid>();
+        store
+            .Setup(x => x.ClaimAsync(options.BatchSize, options.LeaseDuration, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([firstMessage, secondMessage]);
+        transport
+            .Setup(x => x.DispatchAsync(It.IsAny<OutboundMessage>(), It.IsAny<CancellationToken>()))
+            .Callback<OutboundMessage, CancellationToken>((message, _) => dispatchedMessageIds.Add(message.Metadata.MessageId))
+            .Returns(Task.CompletedTask);
+        store
+            .Setup(x => x.CompleteAsync(firstMessage.Message.MessageId, firstMessage.LeaseId, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("Database unavailable"));
+        store
+            .Setup(x => x.CompleteAsync(secondMessage.Message.MessageId, secondMessage.LeaseId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        var processor = CreateProcessor(store.Object, transport.Object, options);
+
+        var processedCount = await processor.ProcessBatchAsync();
+
+        Assert.Equal(2, processedCount);
+        Assert.Equal(new[] { firstMessage.Message.MessageId, secondMessage.Message.MessageId }, dispatchedMessageIds);
+        store.Verify(
+            x => x.CompleteAsync(secondMessage.Message.MessageId, secondMessage.LeaseId, It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task ProcessBatchAsync_WhenCancelledDuringCompletion_PropagatesCancellationWithoutChangingState()
+    {
+        var options = new OutboxOptions();
+        var claimedMessage = CreateClaimedMessage();
+        var store = new Mock<IOutboxStore>(MockBehavior.Strict);
+        var transport = new Mock<IOutboundTransport>(MockBehavior.Strict);
+        using var cancellationTokenSource = new CancellationTokenSource();
+        var token = cancellationTokenSource.Token;
+        store
+            .Setup(x => x.ClaimAsync(options.BatchSize, options.LeaseDuration, token))
+            .ReturnsAsync([claimedMessage]);
+        transport
+            .Setup(x => x.DispatchAsync(It.IsAny<OutboundMessage>(), token))
+            .Callback(() => cancellationTokenSource.Cancel())
+            .Returns(Task.CompletedTask);
+        store
+            .Setup(x => x.CompleteAsync(claimedMessage.Message.MessageId, claimedMessage.LeaseId, token))
+            .ThrowsAsync(new OperationCanceledException(token));
+        var processor = CreateProcessor(store.Object, transport.Object, options);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => processor.ProcessBatchAsync(token));
+
+        store.Verify(
+            x => x.ScheduleRetryAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+        store.Verify(
+            x => x.FailAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
     private static Mock<IOutboxStore> CreateStoreReturning(OutboxOptions options, ClaimedOutboxMessage claimedMessage)
     {
         var store = new Mock<IOutboxStore>(MockBehavior.Strict);

@@ -64,8 +64,26 @@ internal sealed class OutboxBatchProcessor
                 metadata);
 
             await _transport.DispatchAsync(outboundMessage, token);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            await HandleDispatchFailureAsync(claimedMessage, ex, token);
+            return;
+        }
 
-            var completed = await _outboxStore.CompleteAsync(metadata.MessageId, claimedMessage.LeaseId, token);
+        await CompleteAsync(claimedMessage, token);
+    }
+
+    private async Task CompleteAsync(ClaimedOutboxMessage claimedMessage, CancellationToken token)
+    {
+        try
+        {
+            var completed = await _outboxStore.CompleteAsync(claimedMessage.Message.MessageId, claimedMessage.LeaseId, token);
+
             if (!completed)
             {
                 LogLeaseLost("complete", claimedMessage);
@@ -77,31 +95,32 @@ internal sealed class OutboxBatchProcessor
         }
         catch (Exception ex)
         {
-            if (claimedMessage.AttemptNumber >= _options.MaxAttempts)
-            {
-                _logger.LogError(ex,
-                    "Outbox message {MessageId} failed on its final attempt {AttemptNumber}",
-                    claimedMessage.Message.MessageId,
-                    claimedMessage.AttemptNumber);
+            // The message is already dispatched, so this is not a dispatch failure: no retry scheduling and no failing.
+            // The lease is left to expire and the message will be dispatched again; consumers deduplicate by MessageId.
+            _logger.LogWarning(ex,
+                "Outbox message {MessageId} was dispatched but could not be marked as processed. It will be dispatched again after lease {LeaseId} expires",
+                claimedMessage.Message.MessageId,
+                claimedMessage.LeaseId);
+        }
+    }
 
-                await FailAsync(claimedMessage, ex.Message, token);
-            }
-            else
-            {
-                _logger.LogWarning(ex,
-                    "Outbox message {MessageId} failed on attempt {AttemptNumber}; scheduling retry after {RetryDelay}",
-                    claimedMessage.Message.MessageId,
-                    claimedMessage.AttemptNumber,
-                    _options.RetryDelay);
+    private async Task HandleDispatchFailureAsync(ClaimedOutboxMessage claimedMessage, Exception exception, CancellationToken token)
+    {
+        if (claimedMessage.AttemptNumber >= _options.MaxAttempts)
+        {
+            _logger.LogError(exception, "Outbox message {MessageId} failed on its final attempt {AttemptNumber}", claimedMessage.Message.MessageId, claimedMessage.AttemptNumber);
+            await FailAsync(claimedMessage, exception.Message, token);
+            return;
+        }
 
-                var retryScheduled = await _outboxStore.ScheduleRetryAsync(claimedMessage.Message.MessageId,
-                    claimedMessage.LeaseId, ex.Message, _options.RetryDelay, token);
+        _logger.LogWarning(exception, "Outbox message {MessageId} failed on attempt {AttemptNumber}; scheduling retry after {RetryDelay}", claimedMessage.Message.MessageId, claimedMessage.AttemptNumber, _options.RetryDelay);
 
-                if (!retryScheduled)
-                {
-                    LogLeaseLost("schedule retry for", claimedMessage);
-                }
-            }
+        var retryScheduled = await _outboxStore.ScheduleRetryAsync(
+            claimedMessage.Message.MessageId, claimedMessage.LeaseId, exception.Message, _options.RetryDelay, token);
+
+        if (!retryScheduled)
+        {
+            LogLeaseLost("schedule retry for", claimedMessage);
         }
     }
 
