@@ -148,4 +148,10 @@ internal sealed class RabbitMqMessageConsumer(
             _ => throw new ArgumentOutOfRangeException(nameof(response))
         };
     }
+
+    // Called when a consumer channel is replaced, so locks of closed channels do not accumulate
+    internal void ReleaseChannel(IChannel channel)
+    {
+        _channelLocks.TryRemove(channel, out _);
+    }
 }

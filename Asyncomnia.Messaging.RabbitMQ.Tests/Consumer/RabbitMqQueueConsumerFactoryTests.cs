@@ -7,6 +7,7 @@ using Asyncomnia.Messaging.RabbitMQ.Consumer.DeadLettering;
 using Asyncomnia.Messaging.RabbitMQ.Consumer.Retry;
 using Asyncomnia.Messaging.RabbitMQ.Consumer.Unhandled;
 using Asyncomnia.Messaging.RabbitMQ.Infrastructure.Amqp.Channels;
+using Asyncomnia.Messaging.RabbitMQ.Infrastructure.Amqp.Connection;
 using Asyncomnia.Messaging.RabbitMQ.Infrastructure.Amqp.Publishing;
 using Asyncomnia.Messaging.Retry;
 using Microsoft.Extensions.DependencyInjection;
@@ -14,22 +15,26 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
 using RabbitMQ.Client;
+using RabbitMQ.Client.Events;
+using RabbitMQ.Client.Exceptions;
 
 namespace Asyncomnia.Messaging.RabbitMQ.Tests.Consumer;
 
 public sealed class RabbitMqQueueConsumerFactoryTests
 {
+    private const string QueueName = "events/clients/subscription/test-service";
+
     [Fact]
-    public async Task StartAsync_AppliesSettingsAndStartsConsumerForSubscriptionQueue()
+    public async Task StartAsync_AppliesSettingsAndStartsSupervisedConsumerForSubscriptionQueue()
     {
-        var channel = new Mock<IChannel>(MockBehavior.Strict);
+        var channel = CreateConsumerChannel();
         IAsyncBasicConsumer? capturedConsumer = null;
         channel
             .Setup(x => x.BasicQosAsync(0, 3, false, CancellationToken.None))
             .Returns(Task.CompletedTask);
         channel
             .Setup(x => x.BasicConsumeAsync(
-                "events/clients/subscription/test-service",
+                QueueName,
                 false,
                 string.Empty,
                 false,
@@ -57,8 +62,9 @@ public sealed class RabbitMqQueueConsumerFactoryTests
             4));
 
         var result = await dependencies.Factory.StartAsync(subscription);
+        await result.DisposeAsync();
 
-        Assert.Same(channel.Object, result);
+        Assert.IsType<RabbitMqSubscriptionConsumer>(result);
         Assert.NotNull(capturedConsumer);
         Assert.Same(channel.Object, capturedConsumer!.Channel);
         Assert.NotNull(capturedOptions);
@@ -105,7 +111,7 @@ public sealed class RabbitMqQueueConsumerFactoryTests
     public async Task StartAsync_WhenConsumerRegistrationFails_DisposesChannelAndRethrows()
     {
         var expectedException = new InvalidOperationException("consume failed");
-        var channel = new Mock<IChannel>(MockBehavior.Strict);
+        var channel = CreateConsumerChannel();
         channel
             .Setup(x => x.BasicQosAsync(0, 1, false, CancellationToken.None))
             .Returns(Task.CompletedTask);
@@ -120,9 +126,6 @@ public sealed class RabbitMqQueueConsumerFactoryTests
                 It.IsAny<IAsyncBasicConsumer>(),
                 CancellationToken.None))
             .ThrowsAsync(expectedException);
-        channel
-            .Setup(x => x.DisposeAsync())
-            .Returns(ValueTask.CompletedTask);
         var channelFactory = new Mock<IRabbitMqChannelFactory>(MockBehavior.Strict);
         channelFactory
             .Setup(x => x.CreateAsync(
@@ -142,6 +145,68 @@ public sealed class RabbitMqQueueConsumerFactoryTests
         Assert.Same(expectedException, exception);
         channelFactory.VerifyAll();
         channel.VerifyAll();
+    }
+
+    [Fact]
+    public async Task StartAsync_WhenQueueDoesNotExist_StopsConsumerAndReleasesChannelWithoutThrowing()
+    {
+        var channel = CreateConsumerChannel();
+        channel
+            .Setup(x => x.BasicQosAsync(0, 1, false, CancellationToken.None))
+            .Returns(Task.CompletedTask);
+        channel
+            .Setup(x => x.BasicConsumeAsync(
+                QueueName,
+                false,
+                string.Empty,
+                false,
+                false,
+                null,
+                It.IsAny<IAsyncBasicConsumer>(),
+                CancellationToken.None))
+            .ThrowsAsync(new OperationInterruptedException(new ShutdownEventArgs(
+                ShutdownInitiator.Peer,
+                Constants.NotFound,
+                $"NOT_FOUND - no queue '{QueueName}'")));
+        var channelFactory = new Mock<IRabbitMqChannelFactory>(MockBehavior.Strict);
+        channelFactory
+            .Setup(x => x.CreateAsync(
+                It.IsAny<CreateChannelOptions>(),
+                CancellationToken.None))
+            .ReturnsAsync(channel.Object);
+        await using var dependencies = CreateFactory(channelFactory.Object);
+
+        // A deleted queue is never re-declared, so its consumer is stopped instead of failing the host
+        var result = await dependencies.Factory.StartAsync(
+            CreateSubscription(new RabbitMqSubscriptionSettings(
+                RabbitMqQueueType.Quorum,
+                false,
+                1,
+                1)));
+
+        // The dead channel is released right away, not when the application stops
+        channel.Verify(x => x.DisposeAsync(), Times.Once);
+
+        await result.DisposeAsync();
+
+        channel.Verify(x => x.DisposeAsync(), Times.Once);
+        channelFactory.Verify(
+            x => x.CreateAsync(It.IsAny<CreateChannelOptions>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    // Strict channel mock with the members every supervised consumer channel uses:
+    // shutdown event subscription and disposal
+    private static Mock<IChannel> CreateConsumerChannel()
+    {
+        var channel = new Mock<IChannel>(MockBehavior.Strict);
+        channel.SetupAdd(x => x.ChannelShutdownAsync += It.IsAny<AsyncEventHandler<ShutdownEventArgs>>());
+        channel.SetupRemove(x => x.ChannelShutdownAsync -= It.IsAny<AsyncEventHandler<ShutdownEventArgs>>());
+        channel
+            .Setup(x => x.DisposeAsync())
+            .Returns(ValueTask.CompletedTask);
+
+        return channel;
     }
 
     private static FactoryDependencies CreateFactory(IRabbitMqChannelFactory channelFactory)
@@ -167,9 +232,21 @@ public sealed class RabbitMqQueueConsumerFactoryTests
             errorStrategy,
             unhandledStrategy);
 
+        // Loose: the supervisor only subscribes to RecoverySucceededAsync and checks IsOpen
+        var connection = new Mock<IConnection>();
+        connection.SetupGet(x => x.IsOpen).Returns(true);
+        var connectionProvider = new Mock<IRabbitMqConnectionProvider>();
+        connectionProvider
+            .Setup(x => x.GetConnectionAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(connection.Object);
+
         return new FactoryDependencies(
             provider,
-            new RabbitMqQueueConsumerFactory(channelFactory, messageConsumer));
+            new RabbitMqQueueConsumerFactory(
+                channelFactory,
+                connectionProvider.Object,
+                messageConsumer,
+                NullLogger<RabbitMqSubscriptionConsumer>.Instance));
     }
 
     private static RabbitMqSubscription CreateSubscription(RabbitMqSubscriptionSettings settings)

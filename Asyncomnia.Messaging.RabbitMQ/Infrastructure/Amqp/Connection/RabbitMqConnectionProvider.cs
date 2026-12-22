@@ -41,10 +41,13 @@ internal sealed class RabbitMqConnectionProvider(IOptions<RabbitMqOptions> optio
             var factory = new ConnectionFactory
             {
                 Uri = new Uri(_options.ConnectionString, UriKind.Absolute),
-                // Connection and topology recovery are delegated to RabbitMQ.Client.
-                // Asyncomnia should not create a replacement connection during recovery.
+                // RabbitMQ.Client recovers the connection and its channels.
                 AutomaticRecoveryEnabled = true,
-                TopologyRecoveryEnabled = true,
+                // Topology (queues, bindings, consumers) is NOT recovered by the client:
+                // - consumers are restored by RabbitMqSubscriptionConsumer, so there is exactly one place doing it,
+                // - recovery would re-declare queues deleted by an administrator, which we never want.
+                // All Asyncomnia queues and exchanges are durable, so they survive a broker restart anyway.
+                TopologyRecoveryEnabled = false,
                 NetworkRecoveryInterval = TimeSpan.FromSeconds(5)
             };
 

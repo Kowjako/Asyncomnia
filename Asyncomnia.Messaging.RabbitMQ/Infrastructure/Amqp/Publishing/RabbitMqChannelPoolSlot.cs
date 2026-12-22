@@ -49,9 +49,9 @@ internal sealed class RabbitMqChannelPoolSlot : IDisposable, IAsyncDisposable
 
     private async Task<IChannel> GetOrCreateChannelAsync(CancellationToken token)
     {
-        // Self-healing. RabbitMQ.AutomaticRecoveryEnabled is tracking connection itself,
-        // if connection (TCP) is still available, but someting happens with the channel itself - it will not 
-        // be automatically re-created, so dispose it and create a new.
+        // Self-healing. With AutomaticRecoveryEnabled RabbitMQ.Client recovers the connection and its channels
+        // after a connection failure. A channel closed by the broker (channel-level error) while the connection
+        // stays open is not recovered, so dispose it and create a new one.
         if (_channel is { IsOpen: true })
         {
             return _channel;
