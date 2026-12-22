@@ -1,5 +1,4 @@
 ﻿using System.Collections.Frozen;
-using Asyncomnia.Messaging.Contracts;
 
 namespace Asyncomnia.Messaging.Dispatching;
 
@@ -20,26 +19,23 @@ internal sealed class MessageDispatchCatalog : IMessageDispatchCatalog
     {
         ArgumentNullException.ThrowIfNull(descriptors);
 
-        var registrations = descriptors
-            .Select(descriptor => (ContractId: MessageContractResolver.Resolve(descriptor.MessageType).Id, Descriptor: descriptor))
-            .ToArray();
+        var registrations = descriptors.ToArray();
 
         var duplicatedContract = registrations
-            .GroupBy(registration => registration.ContractId, StringComparer.Ordinal)
+            .GroupBy(descriptor => descriptor.Contract.Id, StringComparer.Ordinal)
             .FirstOrDefault(group => group.Count() > 1);
 
         if (duplicatedContract is not null)
         {
             throw new InvalidOperationException(
                 $"Message contract '{duplicatedContract.Key}' is declared by more than one message type: " +
-                string.Join(", ", duplicatedContract.Select(registration => registration.Descriptor.MessageType.FullName)));
+                string.Join(", ", duplicatedContract.Select(descriptor => descriptor.MessageType.FullName)));
         }
 
-        MessageTypes = registrations.Select(registration => registration.Descriptor.MessageType).ToArray();
+        MessageTypes = registrations.Select(descriptor => descriptor.MessageType).ToArray();
 
         _descriptors = registrations.ToFrozenDictionary(
-            registration => registration.ContractId,
-            registration => registration.Descriptor,
+            descriptor => descriptor.Contract.Id,
             StringComparer.Ordinal);
     }
 

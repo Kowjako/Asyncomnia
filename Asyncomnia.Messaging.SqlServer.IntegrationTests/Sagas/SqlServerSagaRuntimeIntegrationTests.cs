@@ -33,12 +33,12 @@ public sealed class SqlServerSagaRuntimeIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task HandleEventAsync_WhenSagaIsNew_CommitsInboxSagaDomainAndOutboxTogether()
+    public async Task HandleAsync_WhenSagaIsNew_CommitsInboxSagaDomainAndOutboxTogether()
     {
         var sagaId = Guid.NewGuid();
         var orderId = Guid.NewGuid();
 
-        await DispatchEventAsync(
+        await DispatchAsync(
             Guid.NewGuid(),
             new StartIntegrationOrderSaga(sagaId, orderId, "customer-1"));
 
@@ -65,18 +65,18 @@ public sealed class SqlServerSagaRuntimeIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task HandleCommandAsync_WhenSagaExists_LoadsAndFinalizesPersistedSaga()
+    public async Task HandleAsync_WhenSagaExists_LoadsAndFinalizesPersistedSaga()
     {
         var sagaId = Guid.NewGuid();
 
-        await DispatchEventAsync(
+        await DispatchAsync(
             Guid.NewGuid(),
             new StartIntegrationOrderSaga(
                 sagaId,
                 Guid.NewGuid(),
                 "customer-2"));
 
-        await DispatchCommandAsync(
+        await DispatchAsync(
             Guid.NewGuid(),
             new CompleteIntegrationOrderSaga(sagaId, "approved"));
 
@@ -91,7 +91,7 @@ public sealed class SqlServerSagaRuntimeIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task HandleEventAsync_WhenInitialDeliveryIsDuplicated_ExecutesSagaOnce()
+    public async Task HandleAsync_WhenInitialDeliveryIsDuplicated_ExecutesSagaOnce()
     {
         var messageId = Guid.NewGuid();
         var sagaId = Guid.NewGuid();
@@ -100,8 +100,8 @@ public sealed class SqlServerSagaRuntimeIntegrationTests : IAsyncLifetime
             Guid.NewGuid(),
             "duplicate-customer");
 
-        await DispatchEventAsync(messageId, message);
-        await DispatchEventAsync(messageId, message);
+        await DispatchAsync(messageId, message);
+        await DispatchAsync(messageId, message);
 
         var saga = Assert.IsType<IntegrationRuntimeSaga>(
             await LoadSagaAsync(sagaId));
@@ -113,12 +113,12 @@ public sealed class SqlServerSagaRuntimeIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task HandleEventAsync_WhenSagaBehaviorFails_RollsBackAllTransactionalChanges()
+    public async Task HandleAsync_WhenSagaBehaviorFails_RollsBackAllTransactionalChanges()
     {
         var sagaId = Guid.NewGuid();
 
         var exception = await Assert.ThrowsAsync<SagaIntegrationException>(() =>
-            DispatchEventAsync(
+            DispatchAsync(
                 Guid.NewGuid(),
                 new FailIntegrationOrderSaga(
                     sagaId,
@@ -133,25 +133,25 @@ public sealed class SqlServerSagaRuntimeIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task HandleCommandAsync_WhenTwoMessagesTargetSameSaga_SerializesUpdatesWithoutLosingData()
+    public async Task HandleAsync_WhenTwoMessagesTargetSameSaga_SerializesUpdatesWithoutLosingData()
     {
         var sagaId = Guid.NewGuid();
 
-        await DispatchEventAsync(
+        await DispatchAsync(
             Guid.NewGuid(),
             new StartIntegrationOrderSaga(
                 sagaId,
                 Guid.NewGuid(),
                 "concurrent-customer"));
 
-        var firstDispatch = DispatchCommandAsync(
+        var firstDispatch = DispatchAsync(
             Guid.NewGuid(),
             new IncrementIntegrationSaga(sagaId));
 
         await _concurrencyProbe.FirstExecutionEntered
             .WaitAsync(TimeSpan.FromSeconds(5));
 
-        var secondDispatch = DispatchCommandAsync(
+        var secondDispatch = DispatchAsync(
             Guid.NewGuid(),
             new IncrementIntegrationSaga(sagaId));
 
@@ -181,14 +181,14 @@ public sealed class SqlServerSagaRuntimeIntegrationTests : IAsyncLifetime
     {
         var sagaId = Guid.NewGuid();
 
-        await DispatchEventAsync(
+        await DispatchAsync(
             Guid.NewGuid(),
             new StartIntegrationOrderSaga(
                 sagaId,
                 Guid.NewGuid(),
                 "fork-join-customer"));
 
-        await DispatchEventAsync(
+        await DispatchAsync(
             Guid.NewGuid(),
             new IntegrationStockCalculated(sagaId, 10));
 
@@ -198,7 +198,7 @@ public sealed class SqlServerSagaRuntimeIntegrationTests : IAsyncLifetime
         Assert.Equal(0, afterStock.CalculationCompletedCount);
         Assert.Equal(IntegrationRuntimeStateMachine.ActiveStateName, afterStock.CurrentState);
 
-        await DispatchEventAsync(
+        await DispatchAsync(
             Guid.NewGuid(),
             new IntegrationPriceCalculated(sagaId, 20));
 
@@ -207,7 +207,7 @@ public sealed class SqlServerSagaRuntimeIntegrationTests : IAsyncLifetime
         Assert.Equal(3u, afterPrice.CalculationStatus.Mask);
         Assert.Equal(0, afterPrice.CalculationCompletedCount);
 
-        await DispatchEventAsync(
+        await DispatchAsync(
             Guid.NewGuid(),
             new IntegrationDeliveryCalculated(sagaId, 30));
 
@@ -220,7 +220,7 @@ public sealed class SqlServerSagaRuntimeIntegrationTests : IAsyncLifetime
         Assert.Equal(30, completed.DeliveryCost);
         Assert.Equal(IntegrationRuntimeStateMachine.ReadyStateName, completed.CurrentState);
 
-        await DispatchEventAsync(
+        await DispatchAsync(
             Guid.NewGuid(),
             new IntegrationDeliveryCalculated(sagaId, 99));
 
@@ -237,18 +237,18 @@ public sealed class SqlServerSagaRuntimeIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task HandleEventAsync_WhenCompositeBehaviorFails_RollsBackLastBitInboxDomainAndOutbox()
+    public async Task HandleAsync_WhenCompositeBehaviorFails_RollsBackLastBitInboxDomainAndOutbox()
     {
         var sagaId = Guid.NewGuid();
         var failingOrderId = Guid.NewGuid();
 
-        await DispatchEventAsync(
+        await DispatchAsync(
             Guid.NewGuid(),
             new StartIntegrationOrderSaga(
                 sagaId,
                 Guid.NewGuid(),
                 "failing-join-customer"));
-        await DispatchEventAsync(
+        await DispatchAsync(
             Guid.NewGuid(),
             new IntegrationFailingJoinStarted(sagaId, failingOrderId));
 
@@ -257,7 +257,7 @@ public sealed class SqlServerSagaRuntimeIntegrationTests : IAsyncLifetime
         Assert.Equal(1u, beforeFailure.FailingJoinStatus.Mask);
 
         var exception = await Assert.ThrowsAsync<SagaIntegrationException>(() =>
-            DispatchEventAsync(
+            DispatchAsync(
                 Guid.NewGuid(),
                 new IntegrationFailingJoinFinished(sagaId, failingOrderId)));
 
@@ -306,30 +306,17 @@ public sealed class SqlServerSagaRuntimeIntegrationTests : IAsyncLifetime
         return Task.CompletedTask;
     }
 
-    private async Task DispatchEventAsync<TEvent>(
+    private async Task DispatchAsync<TMessage>(
         Guid messageId,
-        TEvent message)
-        where TEvent : class, IEvent
+        TMessage message)
+        where TMessage : class, IMessage
     {
         await using var scope = _host!.Services.CreateAsyncScope();
         var pipeline = scope.ServiceProvider
             .GetRequiredService<IInboundMessagePipeline>();
         var context = CreateInboundContext(messageId, message);
 
-        await pipeline.HandleEventAsync<TEvent>(context);
-    }
-
-    private async Task DispatchCommandAsync<TCommand>(
-        Guid messageId,
-        TCommand message)
-        where TCommand : class, ICommand
-    {
-        await using var scope = _host!.Services.CreateAsyncScope();
-        var pipeline = scope.ServiceProvider
-            .GetRequiredService<IInboundMessagePipeline>();
-        var context = CreateInboundContext(messageId, message);
-
-        await pipeline.HandleCommandAsync<TCommand>(context);
+        await pipeline.HandleAsync(context);
     }
 
     private static InboundMessageContext CreateInboundContext<TMessage>(

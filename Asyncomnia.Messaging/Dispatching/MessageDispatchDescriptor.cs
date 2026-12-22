@@ -1,7 +1,8 @@
-﻿using Asyncomnia.Messaging.Inbound;
+﻿using Asyncomnia.Messaging.Contracts;
 
 namespace Asyncomnia.Messaging.Dispatching;
 
 internal sealed record MessageDispatchDescriptor(
     Type MessageType,
-    Func<IInboundMessagePipeline, InboundMessageContext, CancellationToken, Task> DispatchAsync);
+    MessageContract Contract,
+    Func<IServiceProvider, IMessage, MessageMetadata, CancellationToken, Task> InvokeHandlersAsync);

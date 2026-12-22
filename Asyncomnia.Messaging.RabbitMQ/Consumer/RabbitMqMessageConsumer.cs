@@ -131,7 +131,7 @@ internal sealed class RabbitMqMessageConsumer(
             await using var scope = _scopeFactory.CreateAsyncScope();
 
             var pipeline = scope.ServiceProvider.GetRequiredService<IInboundMessagePipeline>();
-            await descriptor.DispatchAsync(pipeline, context, attemptToken);
+            await pipeline.HandleAsync(context, attemptToken);
 
         }, token);
 

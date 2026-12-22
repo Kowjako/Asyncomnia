@@ -66,18 +66,6 @@ public sealed class MessageDispatchCatalogTests
         Assert.Contains(typeof(DuplicatedContractEvent).FullName!, exception.Message);
     }
 
-    [Fact]
-    public void Constructor_WhenMessageTypeDoesNotDeclareContract_Throws()
-    {
-        var descriptor = MessageDispatchDescriptorFactory.CreateEvent<EventWithoutContract>();
-
-        var exception = Assert.Throws<InvalidOperationException>(() => new MessageDispatchCatalog([descriptor]));
-
-        Assert.Contains(nameof(MessageContractAttribute), exception.Message);
-    }
-
     [MessageContract("tests", "test-event")]
     private sealed record DuplicatedContractEvent(string Value) : IEvent;
-
-    private sealed record EventWithoutContract : IEvent;
 }

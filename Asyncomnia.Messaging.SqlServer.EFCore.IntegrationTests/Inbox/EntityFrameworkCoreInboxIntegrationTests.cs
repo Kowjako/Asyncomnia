@@ -25,7 +25,7 @@ public sealed class EntityFrameworkCoreInboxIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task HandleEventAsync_WhenMessageIsNew_CommitsInboxAndTrackedDomainChanges()
+    public async Task HandleAsync_WhenMessageIsNew_CommitsInboxAndTrackedDomainChanges()
     {
         await DispatchAsync(
             Guid.NewGuid(),
@@ -38,7 +38,7 @@ public sealed class EntityFrameworkCoreInboxIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task HandleEventAsync_WhenMessageIsDeliveredTwice_HandlesItOnce()
+    public async Task HandleAsync_WhenMessageIsDeliveredTwice_HandlesItOnce()
     {
         var messageId = Guid.NewGuid();
         var message = new InboxOrderCreatedEvent(Guid.NewGuid(), "Duplicate EF delivery");
@@ -52,7 +52,7 @@ public sealed class EntityFrameworkCoreInboxIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task HandleEventAsync_WhenHandlerPublishesEvent_CommitsInboxDomainAndOutbox()
+    public async Task HandleAsync_WhenHandlerPublishesEvent_CommitsInboxDomainAndOutbox()
     {
         _handlerProbe.PublishOutboxMessage = true;
         var orderId = Guid.NewGuid();
@@ -72,7 +72,7 @@ public sealed class EntityFrameworkCoreInboxIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task HandleEventAsync_WhenHandlerFails_RollsBackInboxDomainAndOutbox()
+    public async Task HandleAsync_WhenHandlerFails_RollsBackInboxDomainAndOutbox()
     {
         _handlerProbe.PublishOutboxMessage = true;
         _handlerProbe.ThrowAfterChanges = true;
@@ -127,7 +127,7 @@ public sealed class EntityFrameworkCoreInboxIntegrationTests : IAsyncLifetime
             message,
             new MessageMetadata(messageId, DateTimeOffset.UtcNow));
 
-        await pipeline.HandleEventAsync<InboxOrderCreatedEvent>(context);
+        await pipeline.HandleAsync(context);
     }
 
     private Task<int> CountInboxMessagesAsync()

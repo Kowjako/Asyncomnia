@@ -34,7 +34,7 @@ public sealed class SqlServerInboxIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task HandleEventAsync_WhenMessageIsNew_CommitsInboxAndHandlerChanges()
+    public async Task HandleAsync_WhenMessageIsNew_CommitsInboxAndHandlerChanges()
     {
         var messageId = Guid.NewGuid();
         var orderId = Guid.NewGuid();
@@ -51,7 +51,7 @@ public sealed class SqlServerInboxIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task HandleEventAsync_WhenMessageIsDeliveredTwiceToSameConsumer_HandlesItOnce()
+    public async Task HandleAsync_WhenMessageIsDeliveredTwiceToSameConsumer_HandlesItOnce()
     {
         var messageId = Guid.NewGuid();
         var message = new InboxOrderCreatedEvent(Guid.NewGuid(), "Duplicate delivery");
@@ -65,7 +65,7 @@ public sealed class SqlServerInboxIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task HandleEventAsync_WhenDuplicateDeliveriesRace_HandlesMessageOnce()
+    public async Task HandleAsync_WhenDuplicateDeliveriesRace_HandlesMessageOnce()
     {
         var messageId = Guid.NewGuid();
         var message = new InboxOrderCreatedEvent(Guid.NewGuid(), "Concurrent duplicate");
@@ -80,7 +80,7 @@ public sealed class SqlServerInboxIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task HandleEventAsync_WhenMessageReachesDifferentConsumers_HandlesItForEachConsumer()
+    public async Task HandleAsync_WhenMessageReachesDifferentConsumers_HandlesItForEachConsumer()
     {
         var messageId = Guid.NewGuid();
 
@@ -99,7 +99,7 @@ public sealed class SqlServerInboxIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task HandleEventAsync_WhenHandlerFails_RollsBackInboxAndHandlerChanges()
+    public async Task HandleAsync_WhenHandlerFails_RollsBackInboxAndHandlerChanges()
     {
         _handlerProbe.ThrowAfterInsert = true;
 
@@ -117,7 +117,7 @@ public sealed class SqlServerInboxIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task HandleEventAsync_WhenHandlerFailsAfterPublishing_RollsBackInboxDomainAndOutbox()
+    public async Task HandleAsync_WhenHandlerFailsAfterPublishing_RollsBackInboxDomainAndOutbox()
     {
         _handlerProbe.PublishOutboxMessage = true;
         _handlerProbe.ThrowAfterInsert = true;
@@ -135,7 +135,7 @@ public sealed class SqlServerInboxIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task HandleEventAsync_WhenHandlerPublishesEvent_CommitsInboxDomainAndOutboxTogether()
+    public async Task HandleAsync_WhenHandlerPublishesEvent_CommitsInboxDomainAndOutboxTogether()
     {
         _handlerProbe.PublishOutboxMessage = true;
         var orderId = Guid.NewGuid();
@@ -200,7 +200,7 @@ public sealed class SqlServerInboxIntegrationTests : IAsyncLifetime
             message,
             new MessageMetadata(messageId, DateTimeOffset.UtcNow));
 
-        await pipeline.HandleEventAsync<InboxOrderCreatedEvent>(context);
+        await pipeline.HandleAsync(context);
     }
 
     private async Task EnsureDomainSchemaAsync()

@@ -14,8 +14,6 @@ public static class ServiceCollectionExtensions
     public static AsyncomniaMessagingBuilder AddAsyncomniaMessaging(this IServiceCollection services, Action<AsyncomniaMessagingBuilder>? configure = null)
     {
         ArgumentNullException.ThrowIfNull(services, nameof(services));
-
-        services.TryAddScoped<IMessageHandlerDispatcher, MessageHandlerDispatcher>();
         services.TryAddScoped<IInboundMessagePipeline, HandlerMessagePipeline>();
 
         services.TryAddSingleton(TimeProvider.System);

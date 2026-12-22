@@ -10,7 +10,9 @@ internal sealed class FirstEventHandler(HandlerProbe probe) : IEventHandler<Test
     {
         probe.Calls.Add(nameof(FirstEventHandler));
         probe.HandlerInstances.Add(instanceId);
+        probe.Messages.Add(message);
         probe.Metadata.Add(metadata);
+        probe.Tokens.Add(cancellationToken);
 
         return Task.CompletedTask;
     }
@@ -24,7 +26,9 @@ internal sealed class SecondEventHandler(HandlerProbe probe) : IEventHandler<Tes
     {
         probe.Calls.Add(nameof(SecondEventHandler));
         probe.HandlerInstances.Add(instanceId);
+        probe.Messages.Add(message);
         probe.Metadata.Add(metadata);
+        probe.Tokens.Add(cancellationToken);
 
         return Task.CompletedTask;
     }

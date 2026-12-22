@@ -1,6 +1,8 @@
+using Asyncomnia.Messaging.Contracts;
 using Asyncomnia.Messaging.Dispatching;
-using Asyncomnia.Messaging.Inbound;
+using Asyncomnia.Messaging.Handlers;
 using Asyncomnia.Messaging.Tests.TestDoubles;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Asyncomnia.Messaging.Tests.Dispatching;
 
@@ -9,52 +11,149 @@ public sealed class MessageDispatchDescriptorFactoryTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task EventDescriptor_DispatchesContextThroughTypedEventPipelineMethod(bool useRuntimeType)
+    public void EventDescriptor_ContainsMessageTypeAndEventContract(bool useRuntimeType)
     {
-        var message = new TestEvent("event");
-        var context = CreateContext(message);
-        var pipeline = new RecordingInboundMessagePipeline();
         var descriptor = useRuntimeType
-            ? MessageDispatchDescriptorFactory.Create(message.GetType())
+            ? MessageDispatchDescriptorFactory.Create(typeof(TestEvent))
             : MessageDispatchDescriptorFactory.CreateEvent<TestEvent>();
 
-        await descriptor.DispatchAsync(pipeline, context, CancellationToken.None);
-
         Assert.Equal(typeof(TestEvent), descriptor.MessageType);
-        Assert.Equal(typeof(TestEvent), pipeline.EventMessageType);
-        Assert.Same(context, pipeline.EventContext);
-        Assert.Null(pipeline.CommandContext);
+        Assert.Equal(MessageKind.Event, descriptor.Contract.Kind);
+        Assert.Equal("events/tests/test-event", descriptor.Contract.Id);
     }
 
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task CommandDescriptor_DispatchesContextThroughTypedCommandPipelineMethod(bool useRuntimeType)
+    public void CommandDescriptor_ContainsMessageTypeAndCommandContract(bool useRuntimeType)
     {
-        var message = new TestCommand("command");
-        var context = CreateContext(message);
-        var pipeline = new RecordingInboundMessagePipeline();
         var descriptor = useRuntimeType
-            ? MessageDispatchDescriptorFactory.Create(message.GetType())
+            ? MessageDispatchDescriptorFactory.Create(typeof(TestCommand))
             : MessageDispatchDescriptorFactory.CreateCommand<TestCommand>();
 
-        await descriptor.DispatchAsync(pipeline, context, CancellationToken.None);
-
         Assert.Equal(typeof(TestCommand), descriptor.MessageType);
-        Assert.Equal(typeof(TestCommand), pipeline.CommandMessageType);
-        Assert.Same(context, pipeline.CommandContext);
-        Assert.Null(pipeline.EventContext);
+        Assert.Equal(MessageKind.Command, descriptor.Contract.Kind);
+        Assert.Equal("commands/tests/test-command", descriptor.Contract.Id);
     }
 
-    [Theory]
-    [InlineData(typeof(string))]
-    [InlineData(typeof(AmbiguousMessage))]
-    public void Create_RequiresExactlyOneMessageContract(Type messageType)
+    [Fact]
+    public async Task EventDescriptor_InvokesAllEventHandlersWithMessageMetadataAndToken()
     {
-        var exception = Assert.Throws<InvalidOperationException>(() =>
-            MessageDispatchDescriptorFactory.Create(messageType));
+        await using var provider = CreateProvider(services => services
+            .AddScoped<IEventHandler<TestEvent>, FirstEventHandler>()
+            .AddScoped<IEventHandler<TestEvent>, SecondEventHandler>());
+        var probe = provider.GetRequiredService<HandlerProbe>();
+        var message = new TestEvent("value");
+        var metadata = CreateMetadata();
+        using var cancellation = new CancellationTokenSource();
 
-        Assert.Contains(messageType.FullName!, exception.Message);
+        await MessageDispatchDescriptorFactory.CreateEvent<TestEvent>()
+            .InvokeHandlersAsync(provider, message, metadata, cancellation.Token);
+
+        Assert.Equal(new[] { nameof(FirstEventHandler), nameof(SecondEventHandler) }, probe.Calls);
+        Assert.All(probe.Messages, handledMessage => Assert.Same(message, handledMessage));
+        Assert.All(probe.Metadata, handledMetadata => Assert.Same(metadata, handledMetadata));
+        Assert.All(probe.Tokens, token => Assert.Equal(cancellation.Token, token));
+    }
+
+    [Fact]
+    public async Task EventDescriptor_WhenNoHandlerIsRegistered_Throws()
+    {
+        await using var provider = CreateProvider();
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => MessageDispatchDescriptorFactory.CreateEvent<TestEvent>()
+                .InvokeHandlersAsync(provider, new TestEvent("value"), CreateMetadata(), CancellationToken.None));
+
+        Assert.Contains(typeof(TestEvent).FullName!, exception.Message);
+    }
+
+    [Fact]
+    public async Task EventDescriptor_WhenHandlerFails_DoesNotInvokeRemainingHandlers()
+    {
+        await using var provider = CreateProvider(services => services
+            .AddScoped<IEventHandler<TestEvent>, FailingEventHandler>()
+            .AddScoped<IEventHandler<TestEvent>, FirstEventHandler>());
+        var probe = provider.GetRequiredService<HandlerProbe>();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => MessageDispatchDescriptorFactory.CreateEvent<TestEvent>()
+                .InvokeHandlersAsync(provider, new TestEvent("value"), CreateMetadata(), CancellationToken.None));
+
+        Assert.Equal(nameof(FailingEventHandler), Assert.Single(probe.Calls));
+    }
+
+    [Fact]
+    public async Task CommandDescriptor_InvokesSingleCommandHandlerWithMessageMetadataAndToken()
+    {
+        await using var provider = CreateProvider(services => services
+            .AddScoped<ICommandHandler<TestCommand>, FirstCommandHandler>());
+        var probe = provider.GetRequiredService<HandlerProbe>();
+        var message = new TestCommand("value");
+        var metadata = CreateMetadata();
+        using var cancellation = new CancellationTokenSource();
+
+        await MessageDispatchDescriptorFactory.CreateCommand<TestCommand>()
+            .InvokeHandlersAsync(provider, message, metadata, cancellation.Token);
+
+        Assert.Equal(nameof(FirstCommandHandler), Assert.Single(probe.Calls));
+        Assert.Same(message, Assert.Single(probe.Messages));
+        Assert.Same(metadata, Assert.Single(probe.Metadata));
+        Assert.Equal(cancellation.Token, Assert.Single(probe.Tokens));
+    }
+
+    [Fact]
+    public async Task CommandDescriptor_WhenNoHandlerIsRegistered_Throws()
+    {
+        await using var provider = CreateProvider();
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => MessageDispatchDescriptorFactory.CreateCommand<TestCommand>()
+                .InvokeHandlersAsync(provider, new TestCommand("value"), CreateMetadata(), CancellationToken.None));
+
+        Assert.Contains(typeof(TestCommand).FullName!, exception.Message);
+    }
+
+    [Fact]
+    public async Task CommandDescriptor_WhenMultipleHandlersAreRegistered_ThrowsWithoutInvokingHandlers()
+    {
+        await using var provider = CreateProvider(services => services
+            .AddScoped<ICommandHandler<TestCommand>, FirstCommandHandler>()
+            .AddScoped<ICommandHandler<TestCommand>, SecondCommandHandler>());
+        var probe = provider.GetRequiredService<HandlerProbe>();
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => MessageDispatchDescriptorFactory.CreateCommand<TestCommand>()
+                .InvokeHandlersAsync(provider, new TestCommand("value"), CreateMetadata(), CancellationToken.None));
+
+        Assert.Contains(typeof(TestCommand).FullName!, exception.Message);
+        Assert.Empty(probe.Calls);
+    }
+
+    [Fact]
+    public void Create_WhenMessageTypeHasNoContract_ThrowsUnwrappedException()
+    {
+        var exception = Assert.Throws<InvalidOperationException>(
+            () => MessageDispatchDescriptorFactory.Create(typeof(EventWithoutContract)));
+
+        Assert.Contains(nameof(MessageContractAttribute), exception.Message);
+    }
+
+    [Fact]
+    public void CreateEvent_WhenMessageTypeHasNoContract_Throws()
+    {
+        var exception = Assert.Throws<InvalidOperationException>(
+            () => MessageDispatchDescriptorFactory.CreateEvent<EventWithoutContract>());
+
+        Assert.Contains(nameof(MessageContractAttribute), exception.Message);
+    }
+
+    [Fact]
+    public void Create_WhenMessageTypeIsBothEventAndCommand_Throws()
+    {
+        var exception = Assert.Throws<InvalidOperationException>(
+            () => MessageDispatchDescriptorFactory.Create(typeof(AmbiguousMessage)));
+
         Assert.Contains("exactly one", exception.Message);
     }
 
@@ -65,45 +164,31 @@ public sealed class MessageDispatchDescriptorFactoryTests
             MessageDispatchDescriptorFactory.Create(null!));
     }
 
-    private sealed record AmbiguousMessage : IEvent, ICommand;
-
-    private static InboundMessageContext CreateContext(IMessage message)
+    private static ServiceProvider CreateProvider(Action<IServiceCollection>? configure = null)
     {
-        return new InboundMessageContext(
-            "tests/subscription",
-            message.GetType().AssemblyQualifiedName!,
-            message,
-            new MessageMetadata(Guid.NewGuid(), DateTimeOffset.UtcNow));
+        var services = new ServiceCollection();
+        services.AddSingleton<HandlerProbe>();
+        configure?.Invoke(services);
+
+        return services.BuildServiceProvider();
     }
 
-    private sealed class RecordingInboundMessagePipeline : IInboundMessagePipeline
+    private static MessageMetadata CreateMetadata()
     {
-        public Type? EventMessageType { get; private set; }
+        return new MessageMetadata(Guid.NewGuid(), DateTimeOffset.UtcNow);
+    }
 
-        public InboundMessageContext? EventContext { get; private set; }
+    private sealed record EventWithoutContract : IEvent;
 
-        public Type? CommandMessageType { get; private set; }
+    [MessageContract("invalid", "ambiguous")]
+    private sealed record AmbiguousMessage : IEvent, ICommand;
 
-        public InboundMessageContext? CommandContext { get; private set; }
-
-        public Task HandleEventAsync<TEvent>(
-            InboundMessageContext context,
-            CancellationToken token = default)
-            where TEvent : class, IEvent
+    private sealed class FailingEventHandler(HandlerProbe probe) : IEventHandler<TestEvent>
+    {
+        public Task HandleAsync(TestEvent message, MessageMetadata metadata, CancellationToken cancellationToken)
         {
-            EventMessageType = typeof(TEvent);
-            EventContext = context;
-            return Task.CompletedTask;
-        }
-
-        public Task HandleCommandAsync<TCommand>(
-            InboundMessageContext context,
-            CancellationToken token = default)
-            where TCommand : class, ICommand
-        {
-            CommandMessageType = typeof(TCommand);
-            CommandContext = context;
-            return Task.CompletedTask;
+            probe.Calls.Add(nameof(FailingEventHandler));
+            return Task.FromException(new InvalidOperationException("handler failed"));
         }
     }
 }

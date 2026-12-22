@@ -20,19 +20,7 @@ internal sealed class InboxMessagePipeline(
     private readonly TimeProvider _timeProvider =
         timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
 
-    public Task HandleEventAsync<TEvent>(InboundMessageContext context, CancellationToken token = default)
-        where TEvent : class, IEvent
-    {
-        return HandleAsync(context, nextToken => _next.HandleEventAsync<TEvent>(context, nextToken), token);
-    }
-
-    public Task HandleCommandAsync<TCommand>(InboundMessageContext context, CancellationToken token = default)
-        where TCommand : class, ICommand
-    {
-        return HandleAsync(context, nextToken => _next.HandleCommandAsync<TCommand>(context, nextToken), token);
-    }
-
-    private async Task HandleAsync(InboundMessageContext context, Func<CancellationToken, Task> next, CancellationToken token)
+    public async Task HandleAsync(InboundMessageContext context, CancellationToken token = default)
     {
         ArgumentNullException.ThrowIfNull(context);
 
@@ -55,7 +43,7 @@ internal sealed class InboxMessagePipeline(
                 return;
             }
 
-            await next(token);
+            await _next.HandleAsync(context, token);
 
             await _transaction.CommitAsync(token);
             committed = true;

@@ -3,6 +3,7 @@ using Asyncomnia.Messaging.Dispatching;
 using Asyncomnia.Messaging.Inbound;
 using Asyncomnia.Messaging.Inbox;
 using Asyncomnia.Messaging.Tests.Reliability.TestDoubles;
+using Microsoft.Extensions.DependencyInjection;
 using Moq;
 
 namespace Asyncomnia.Messaging.Tests.Reliability.Inbox;
@@ -10,14 +11,14 @@ namespace Asyncomnia.Messaging.Tests.Reliability.Inbox;
 public sealed class InboxMessagePipelineTests
 {
     [Fact]
-    public async Task HandleEventAsync_WhenMessageIsNew_CommitsAfterHandlerCompletes()
+    public async Task HandleAsync_WhenMessageIsNew_CommitsAfterHandlerCompletes()
     {
         var utcNow = new DateTimeOffset(2026, 11, 12, 11, 0, 0, TimeSpan.Zero);
         var message = new TestOutboxEvent("value");
         var context = CreateContext(message);
         var transaction = new Mock<IInboundTransaction>(MockBehavior.Strict);
         var writer = new Mock<IInboxWriter>(MockBehavior.Strict);
-        var dispatcher = new Mock<IMessageHandlerDispatcher>(MockBehavior.Strict);
+        var handler = new Mock<IHandlerInvoker>(MockBehavior.Strict);
         var sequence = new MockSequence();
         InboxMessage? writtenMessage = null;
         using var cancellation = new CancellationTokenSource();
@@ -30,20 +31,16 @@ public sealed class InboxMessagePipelineTests
             .Callback<InboxMessage, CancellationToken>((inboxMessage, _) =>
                 writtenMessage = inboxMessage)
             .ReturnsAsync(true);
-        dispatcher.InSequence(sequence)
-            .Setup(x => x.DispatchEventAsync(
-                It.Is<MessageEnvelope<TestOutboxEvent>>(envelope =>
-                    ReferenceEquals(envelope.Message, message) &&
-                    ReferenceEquals(envelope.Metadata, context.Metadata)),
-                cancellation.Token))
+        handler.InSequence(sequence)
+            .Setup(x => x.InvokeAsync(message, context.Metadata, cancellation.Token))
             .Returns(Task.CompletedTask);
         transaction.InSequence(sequence)
             .Setup(x => x.CommitAsync(cancellation.Token))
             .Returns(Task.CompletedTask);
 
-        var pipeline = CreatePipeline(transaction, writer, dispatcher, utcNow);
+        var pipeline = CreatePipeline(transaction, writer, handler, utcNow);
 
-        await pipeline.HandleEventAsync<TestOutboxEvent>(context, cancellation.Token);
+        await pipeline.HandleAsync(context, cancellation.Token);
 
         var inboxMessage = Assert.IsType<InboxMessage>(writtenMessage);
         Assert.Equal(context.Metadata.MessageId, inboxMessage.MessageId);
@@ -53,17 +50,17 @@ public sealed class InboxMessagePipelineTests
         transaction.Verify(x => x.RollbackAsync(It.IsAny<CancellationToken>()), Times.Never);
         transaction.VerifyAll();
         writer.VerifyAll();
-        dispatcher.VerifyAll();
+        handler.VerifyAll();
     }
 
     [Fact]
-    public async Task HandleCommandAsync_WhenMessageIsNew_DispatchesCommandAndCommits()
+    public async Task HandleAsync_ForCommand_WhenMessageIsNew_InvokesHandlerAndCommits()
     {
         var message = new TestOutboxCommand("value");
         var context = CreateContext(message);
         var transaction = new Mock<IInboundTransaction>(MockBehavior.Strict);
         var writer = new Mock<IInboxWriter>(MockBehavior.Strict);
-        var dispatcher = new Mock<IMessageHandlerDispatcher>(MockBehavior.Strict);
+        var handler = new Mock<IHandlerInvoker>(MockBehavior.Strict);
         var sequence = new MockSequence();
 
         transaction.InSequence(sequence)
@@ -72,11 +69,8 @@ public sealed class InboxMessagePipelineTests
         writer.InSequence(sequence)
             .Setup(x => x.TryAddAsync(It.IsAny<InboxMessage>(), CancellationToken.None))
             .ReturnsAsync(true);
-        dispatcher.InSequence(sequence)
-            .Setup(x => x.DispatchCommandAsync(
-                It.Is<MessageEnvelope<TestOutboxCommand>>(envelope =>
-                    ReferenceEquals(envelope.Message, message)),
-                CancellationToken.None))
+        handler.InSequence(sequence)
+            .Setup(x => x.InvokeAsync(message, context.Metadata, CancellationToken.None))
             .Returns(Task.CompletedTask);
         transaction.InSequence(sequence)
             .Setup(x => x.CommitAsync(CancellationToken.None))
@@ -84,23 +78,23 @@ public sealed class InboxMessagePipelineTests
         var pipeline = CreatePipeline(
             transaction,
             writer,
-            dispatcher,
+            handler,
             DateTimeOffset.UtcNow);
 
-        await pipeline.HandleCommandAsync<TestOutboxCommand>(context);
+        await pipeline.HandleAsync(context);
 
         transaction.Verify(x => x.RollbackAsync(It.IsAny<CancellationToken>()), Times.Never);
         transaction.VerifyAll();
         writer.VerifyAll();
-        dispatcher.VerifyAll();
+        handler.VerifyAll();
     }
 
     [Fact]
-    public async Task HandleEventAsync_WhenMessageIsDuplicate_SkipsHandlerAndRollsBack()
+    public async Task HandleAsync_WhenMessageIsDuplicate_SkipsHandlerAndRollsBack()
     {
         var transaction = new Mock<IInboundTransaction>(MockBehavior.Strict);
         var writer = new Mock<IInboxWriter>(MockBehavior.Strict);
-        var dispatcher = new Mock<IMessageHandlerDispatcher>(MockBehavior.Strict);
+        var handler = new Mock<IHandlerInvoker>(MockBehavior.Strict);
         var sequence = new MockSequence();
 
         transaction.InSequence(sequence)
@@ -115,25 +109,25 @@ public sealed class InboxMessagePipelineTests
         var pipeline = CreatePipeline(
             transaction,
             writer,
-            dispatcher,
+            handler,
             DateTimeOffset.UtcNow);
 
-        await pipeline.HandleEventAsync<TestOutboxEvent>(
+        await pipeline.HandleAsync(
             CreateContext(new TestOutboxEvent("duplicate")));
 
         transaction.Verify(x => x.CommitAsync(It.IsAny<CancellationToken>()), Times.Never);
-        dispatcher.VerifyNoOtherCalls();
+        handler.VerifyNoOtherCalls();
         transaction.VerifyAll();
         writer.VerifyAll();
     }
 
     [Fact]
-    public async Task HandleEventAsync_WhenWriterThrows_RollsBackAndPropagatesException()
+    public async Task HandleAsync_WhenWriterThrows_RollsBackAndPropagatesException()
     {
         var expectedException = new InvalidOperationException("Inbox write failed");
         var transaction = new Mock<IInboundTransaction>(MockBehavior.Strict);
         var writer = new Mock<IInboxWriter>(MockBehavior.Strict);
-        var dispatcher = new Mock<IMessageHandlerDispatcher>(MockBehavior.Strict);
+        var handler = new Mock<IHandlerInvoker>(MockBehavior.Strict);
         var sequence = new MockSequence();
 
         transaction.InSequence(sequence)
@@ -148,26 +142,26 @@ public sealed class InboxMessagePipelineTests
         var pipeline = CreatePipeline(
             transaction,
             writer,
-            dispatcher,
+            handler,
             DateTimeOffset.UtcNow);
 
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            pipeline.HandleEventAsync<TestOutboxEvent>(
+            pipeline.HandleAsync(
                 CreateContext(new TestOutboxEvent("value"))));
 
         Assert.Same(expectedException, exception);
-        dispatcher.VerifyNoOtherCalls();
+        handler.VerifyNoOtherCalls();
         transaction.VerifyAll();
         writer.VerifyAll();
     }
 
     [Fact]
-    public async Task HandleEventAsync_WhenHandlerThrows_RollsBackAndPropagatesException()
+    public async Task HandleAsync_WhenHandlerThrows_RollsBackAndPropagatesException()
     {
         var expectedException = new InvalidOperationException("Handler failed");
         var transaction = new Mock<IInboundTransaction>(MockBehavior.Strict);
         var writer = new Mock<IInboxWriter>(MockBehavior.Strict);
-        var dispatcher = new Mock<IMessageHandlerDispatcher>(MockBehavior.Strict);
+        var handler = new Mock<IHandlerInvoker>(MockBehavior.Strict);
         var sequence = new MockSequence();
 
         transaction.InSequence(sequence)
@@ -176,10 +170,8 @@ public sealed class InboxMessagePipelineTests
         writer.InSequence(sequence)
             .Setup(x => x.TryAddAsync(It.IsAny<InboxMessage>(), CancellationToken.None))
             .ReturnsAsync(true);
-        dispatcher.InSequence(sequence)
-            .Setup(x => x.DispatchEventAsync(
-                It.IsAny<MessageEnvelope<TestOutboxEvent>>(),
-                CancellationToken.None))
+        handler.InSequence(sequence)
+            .Setup(x => x.InvokeAsync(It.IsAny<TestOutboxEvent>(), It.IsAny<MessageMetadata>(), CancellationToken.None))
             .ThrowsAsync(expectedException);
         transaction.InSequence(sequence)
             .Setup(x => x.RollbackAsync(CancellationToken.None))
@@ -187,27 +179,27 @@ public sealed class InboxMessagePipelineTests
         var pipeline = CreatePipeline(
             transaction,
             writer,
-            dispatcher,
+            handler,
             DateTimeOffset.UtcNow);
 
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            pipeline.HandleEventAsync<TestOutboxEvent>(
+            pipeline.HandleAsync(
                 CreateContext(new TestOutboxEvent("value"))));
 
         Assert.Same(expectedException, exception);
         transaction.Verify(x => x.CommitAsync(It.IsAny<CancellationToken>()), Times.Never);
         transaction.VerifyAll();
         writer.VerifyAll();
-        dispatcher.VerifyAll();
+        handler.VerifyAll();
     }
 
     [Fact]
-    public async Task HandleEventAsync_WhenCommitThrows_RollsBackAndPropagatesException()
+    public async Task HandleAsync_WhenCommitThrows_RollsBackAndPropagatesException()
     {
         var expectedException = new InvalidOperationException("Commit failed");
         var transaction = new Mock<IInboundTransaction>(MockBehavior.Strict);
         var writer = new Mock<IInboxWriter>(MockBehavior.Strict);
-        var dispatcher = new Mock<IMessageHandlerDispatcher>(MockBehavior.Strict);
+        var handler = new Mock<IHandlerInvoker>(MockBehavior.Strict);
         var sequence = new MockSequence();
 
         transaction.InSequence(sequence)
@@ -216,10 +208,8 @@ public sealed class InboxMessagePipelineTests
         writer.InSequence(sequence)
             .Setup(x => x.TryAddAsync(It.IsAny<InboxMessage>(), CancellationToken.None))
             .ReturnsAsync(true);
-        dispatcher.InSequence(sequence)
-            .Setup(x => x.DispatchEventAsync(
-                It.IsAny<MessageEnvelope<TestOutboxEvent>>(),
-                CancellationToken.None))
+        handler.InSequence(sequence)
+            .Setup(x => x.InvokeAsync(It.IsAny<TestOutboxEvent>(), It.IsAny<MessageMetadata>(), CancellationToken.None))
             .Returns(Task.CompletedTask);
         transaction.InSequence(sequence)
             .Setup(x => x.CommitAsync(CancellationToken.None))
@@ -230,37 +220,37 @@ public sealed class InboxMessagePipelineTests
         var pipeline = CreatePipeline(
             transaction,
             writer,
-            dispatcher,
+            handler,
             DateTimeOffset.UtcNow);
 
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            pipeline.HandleEventAsync<TestOutboxEvent>(
+            pipeline.HandleAsync(
                 CreateContext(new TestOutboxEvent("value"))));
 
         Assert.Same(expectedException, exception);
         transaction.VerifyAll();
         writer.VerifyAll();
-        dispatcher.VerifyAll();
+        handler.VerifyAll();
     }
 
     [Fact]
-    public async Task HandleEventAsync_WhenContextIsNull_DoesNotBeginTransaction()
+    public async Task HandleAsync_WhenContextIsNull_DoesNotBeginTransaction()
     {
         var transaction = new Mock<IInboundTransaction>(MockBehavior.Strict);
         var writer = new Mock<IInboxWriter>(MockBehavior.Strict);
-        var dispatcher = new Mock<IMessageHandlerDispatcher>(MockBehavior.Strict);
+        var handler = new Mock<IHandlerInvoker>(MockBehavior.Strict);
         var pipeline = CreatePipeline(
             transaction,
             writer,
-            dispatcher,
+            handler,
             DateTimeOffset.UtcNow);
 
         await Assert.ThrowsAsync<ArgumentNullException>(() =>
-            pipeline.HandleEventAsync<TestOutboxEvent>(null!));
+            pipeline.HandleAsync(null!));
 
         transaction.VerifyNoOtherCalls();
         writer.VerifyNoOtherCalls();
-        dispatcher.VerifyNoOtherCalls();
+        handler.VerifyNoOtherCalls();
     }
 
     [Fact]
@@ -268,8 +258,7 @@ public sealed class InboxMessagePipelineTests
     {
         var transaction = new Mock<IInboundTransaction>().Object;
         var writer = new Mock<IInboxWriter>().Object;
-        var dispatcher = new Mock<IMessageHandlerDispatcher>().Object;
-        var next = new HandlerMessagePipeline(dispatcher);
+        var next = CreateHandlerPipeline(new Mock<IHandlerInvoker>().Object);
         var timeProvider = new FixedTimeProvider(DateTimeOffset.UtcNow);
 
         Assert.Throws<ArgumentNullException>(() =>
@@ -282,14 +271,14 @@ public sealed class InboxMessagePipelineTests
             new InboxMessagePipeline(next, writer, transaction, null!));
     }
 
-    private static InboxMessagePipeline CreatePipeline(
+    private static IInboundMessagePipeline CreatePipeline(
         Mock<IInboundTransaction> transaction,
         Mock<IInboxWriter> writer,
-        Mock<IMessageHandlerDispatcher> dispatcher,
+        Mock<IHandlerInvoker> handler,
         DateTimeOffset utcNow)
     {
         return new InboxMessagePipeline(
-            new HandlerMessagePipeline(dispatcher.Object),
+            CreateHandlerPipeline(handler.Object),
             writer.Object,
             transaction.Object,
             new FixedTimeProvider(utcNow));
@@ -302,5 +291,31 @@ public sealed class InboxMessagePipelineTests
             MessageContractResolver.Resolve(message.GetType()).Id,
             message,
             new MessageMetadata(Guid.NewGuid(), DateTimeOffset.UtcNow));
+    }
+
+    private static HandlerMessagePipeline CreateHandlerPipeline(IHandlerInvoker handler)
+    {
+        var catalog = new MessageDispatchCatalog(
+        [
+            CreateDescriptor<TestOutboxEvent>(handler),
+            CreateDescriptor<TestOutboxCommand>(handler)
+        ]);
+
+        return new HandlerMessagePipeline(catalog, new ServiceCollection().BuildServiceProvider());
+    }
+
+    // Replaces the real handler resolution, so the handler call can take part in MockSequence
+    private static MessageDispatchDescriptor CreateDescriptor<TMessage>(IHandlerInvoker handler)
+        where TMessage : class, IMessage
+    {
+        return new MessageDispatchDescriptor(
+            typeof(TMessage),
+            MessageContractResolver.Resolve(typeof(TMessage)),
+            (_, message, metadata, token) => handler.InvokeAsync(message, metadata, token));
+    }
+
+    public interface IHandlerInvoker
+    {
+        Task InvokeAsync(IMessage message, MessageMetadata metadata, CancellationToken token);
     }
 }

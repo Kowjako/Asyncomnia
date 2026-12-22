@@ -3,25 +3,17 @@ using Asyncomnia.Messaging.Dispatching;
 
 namespace Asyncomnia.Messaging.Inbound;
 
-internal sealed class HandlerMessagePipeline(IMessageHandlerDispatcher dispatcher) : IInboundMessagePipeline
+internal sealed class HandlerMessagePipeline(IMessageDispatchCatalog catalog, IServiceProvider serviceProvider) : IInboundMessagePipeline
 {
-    public Task HandleCommandAsync<TCommand>(InboundMessageContext context, CancellationToken ct = default)
-        where TCommand : class, ICommand
+    public Task HandleAsync(InboundMessageContext context, CancellationToken token = default)
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        var envelope = new MessageEnvelope<TCommand>((TCommand)context.Message, context.Metadata);
+        if (!catalog.TryGet(context.ContractType, out var descriptor) || descriptor is null)
+        {
+            throw new InvalidOperationException($"No handler is registered for message contract '{context.ContractType}'.");
+        }
 
-        return dispatcher.DispatchCommandAsync(envelope, ct);
-    }
-
-    public Task HandleEventAsync<TEvent>(InboundMessageContext context, CancellationToken ct = default)
-        where TEvent : class, IEvent
-    {
-        ArgumentNullException.ThrowIfNull(context);
-
-        var envelope = new MessageEnvelope<TEvent>((TEvent)context.Message, context.Metadata);
-
-        return dispatcher.DispatchEventAsync(envelope, ct);
+        return descriptor.InvokeHandlersAsync(serviceProvider, context.Message, context.Metadata, token);
     }
 }

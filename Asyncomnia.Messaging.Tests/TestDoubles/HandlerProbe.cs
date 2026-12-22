@@ -1,6 +1,3 @@
-﻿using System;
-using System.Collections.Generic;
-
 namespace Asyncomnia.Messaging.Tests.TestDoubles;
 
 internal sealed class HandlerProbe
@@ -9,5 +6,9 @@ internal sealed class HandlerProbe
 
     public List<Guid> HandlerInstances { get; } = [];
 
+    public List<IMessage> Messages { get; } = [];
+
     public List<MessageMetadata> Metadata { get; } = [];
+
+    public List<CancellationToken> Tokens { get; } = [];
 }

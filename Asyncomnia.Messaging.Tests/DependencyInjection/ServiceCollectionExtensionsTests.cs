@@ -28,27 +28,13 @@ public sealed class ServiceCollectionExtensionsTests
                 descriptor => descriptor.ServiceType == typeof(MessageJsonSerializer));
             Assert.Contains(
                 services,
-                descriptor => descriptor.ServiceType == typeof(IMessageHandlerDispatcher));
+                descriptor => descriptor.ServiceType == typeof(IInboundMessagePipeline));
         });
 
         Assert.Equal(1, invocationCount);
         Assert.NotNull(configuredBuilder);
         Assert.Same(returnedBuilder, configuredBuilder);
         Assert.Same(services, configuredBuilder.Services);
-    }
-
-    [Fact]
-    public void AddAsyncomniaMessaging_RegistersMessageHandlerDispatcherAsScoped()
-    {
-        var services = new ServiceCollection();
-
-        services.AddAsyncomniaMessaging();
-
-        var registration = Assert.Single(
-            services,
-            x => x.ServiceType == typeof(IMessageHandlerDispatcher));
-        Assert.Equal(ServiceLifetime.Scoped, registration.Lifetime);
-        Assert.Equal("MessageHandlerDispatcher", registration.ImplementationType?.Name);
     }
 
     [Fact]
@@ -158,17 +144,17 @@ public sealed class ServiceCollectionExtensionsTests
     }
 
     [Fact]
-    public void AddAsyncomniaMessaging_CanResolveDispatcherWithoutLoggingRegistration()
+    public void AddAsyncomniaMessaging_CanResolveInboundPipelineWithoutLoggingRegistration()
     {
         var services = new ServiceCollection();
         services.AddAsyncomniaMessaging();
         using var provider = services.BuildServiceProvider();
         using var scope = provider.CreateScope();
 
-        var dispatcher = scope.ServiceProvider
-            .GetRequiredService<IMessageHandlerDispatcher>();
+        var pipeline = scope.ServiceProvider
+            .GetRequiredService<IInboundMessagePipeline>();
 
-        Assert.NotNull(dispatcher);
+        Assert.NotNull(pipeline);
     }
 
 }

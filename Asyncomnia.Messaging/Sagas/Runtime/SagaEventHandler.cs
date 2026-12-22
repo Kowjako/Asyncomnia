@@ -1,10 +1,9 @@
 ﻿using Asyncomnia.Messaging.Handlers;
-using Asyncomnia.Messaging.Sagas;
 
 namespace Asyncomnia.Messaging.Sagas.Runtime;
 
-// SagaEventHandler is used to handle events by common Asyncomnia MessageHandlerDispatcher,
-// because when event arrives, MessageHandlerDispatcher is looking for handlers, here
+// SagaEventHandler is used to handle events by common Asyncomnia HandlerMessagePipeline,
+// because when event arrives, HandlerMessagePipeline is looking for handlers, here
 // our handler just runs saga dedicated for this event :D
 internal sealed class SagaEventHandler<TStateMachine, TSagaInstance, TEvent> : IEventHandler<TEvent> 
     where TEvent : class, IEvent

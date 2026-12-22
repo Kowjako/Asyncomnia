@@ -33,7 +33,7 @@ public sealed class RabbitMqMessageConsumerTests
         InboundMessageContext? capturedContext = null;
         var pipeline = new Mock<IInboundMessagePipeline>(MockBehavior.Strict);
         pipeline
-            .Setup(x => x.HandleEventAsync<ClientCreatedEvent>(
+            .Setup(x => x.HandleAsync(
                 It.IsAny<InboundMessageContext>(),
                 CancellationToken.None))
             .Callback<InboundMessageContext, CancellationToken>(
@@ -77,7 +77,7 @@ public sealed class RabbitMqMessageConsumerTests
         InboundMessageContext? capturedContext = null;
         var pipeline = new Mock<IInboundMessagePipeline>(MockBehavior.Strict);
         pipeline
-            .Setup(x => x.HandleEventAsync<ClientCreatedEvent>(
+            .Setup(x => x.HandleAsync(
                 It.IsAny<InboundMessageContext>(),
                 CancellationToken.None))
             .Callback<InboundMessageContext, CancellationToken>(
@@ -470,7 +470,7 @@ public sealed class RabbitMqMessageConsumerTests
         using var cancellationTokenSource = new CancellationTokenSource();
         var pipeline = new Mock<IInboundMessagePipeline>(MockBehavior.Strict);
         pipeline
-            .Setup(x => x.HandleEventAsync<ClientCreatedEvent>(
+            .Setup(x => x.HandleAsync(
                 It.IsAny<InboundMessageContext>(),
                 cancellationTokenSource.Token))
             .Returns(() =>
@@ -532,7 +532,7 @@ public sealed class RabbitMqMessageConsumerTests
     {
         var pipeline = new Mock<IInboundMessagePipeline>(MockBehavior.Strict);
         pipeline
-            .Setup(x => x.HandleEventAsync<ClientCreatedEvent>(
+            .Setup(x => x.HandleAsync(
                 It.IsAny<InboundMessageContext>(),
                 CancellationToken.None))
             .Returns(Task.CompletedTask);
@@ -566,7 +566,7 @@ public sealed class RabbitMqMessageConsumerTests
             TaskCreationOptions.RunContinuationsAsynchronously);
         var pipeline = new Mock<IInboundMessagePipeline>(MockBehavior.Strict);
         pipeline
-            .Setup(x => x.HandleEventAsync<ClientCreatedEvent>(
+            .Setup(x => x.HandleAsync(
                 It.IsAny<InboundMessageContext>(),
                 CancellationToken.None))
             .Callback<InboundMessageContext, CancellationToken>((_, _) =>
@@ -639,7 +639,7 @@ public sealed class RabbitMqMessageConsumerTests
 
         Assert.Equal(2, acknowledgementCalls);
         pipeline.Verify(
-            x => x.HandleEventAsync<ClientCreatedEvent>(
+            x => x.HandleAsync(
                 It.IsAny<InboundMessageContext>(),
                 CancellationToken.None),
             Times.Exactly(2));
@@ -657,7 +657,7 @@ public sealed class RabbitMqMessageConsumerTests
     {
         var pipeline = new Mock<IInboundMessagePipeline>(MockBehavior.Strict);
         pipeline
-            .Setup(x => x.HandleEventAsync<ClientCreatedEvent>(
+            .Setup(x => x.HandleAsync(
                 It.IsAny<InboundMessageContext>(),
                 CancellationToken.None))
             .Returns(Task.CompletedTask);
@@ -721,7 +721,7 @@ public sealed class RabbitMqMessageConsumerTests
         }
 
         pipeline.Verify(
-            x => x.HandleEventAsync<ClientCreatedEvent>(
+            x => x.HandleAsync(
                 It.IsAny<InboundMessageContext>(),
                 CancellationToken.None),
             Times.Exactly(2));
@@ -993,20 +993,9 @@ public sealed class RabbitMqMessageConsumerTests
     {
         public bool IsDisposed { get; private set; }
 
-        public Task HandleEventAsync<TEvent>(
+        public Task HandleAsync(
             InboundMessageContext context,
             CancellationToken token = default)
-            where TEvent : class, IEvent
-        {
-            return exception is null
-                ? Task.CompletedTask
-                : Task.FromException(exception);
-        }
-
-        public Task HandleCommandAsync<TCommand>(
-            InboundMessageContext context,
-            CancellationToken token = default)
-            where TCommand : class, ICommand
         {
             return exception is null
                 ? Task.CompletedTask
