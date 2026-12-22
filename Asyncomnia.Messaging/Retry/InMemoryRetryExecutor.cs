@@ -1,4 +1,5 @@
-﻿using Asyncomnia.Messaging.Inbound;
+﻿using Asyncomnia.Messaging.Handlers;
+using Asyncomnia.Messaging.Inbound;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -40,7 +41,7 @@ internal sealed class InMemoryRetryExecutor(IOptions<InMemoryRetryOptions> optio
             {
                 throw;
             }
-            catch (Exception exception) when (attemptIndex < _delays.Count)
+            catch (Exception exception) when (attemptIndex < _delays.Count && exception is not PermanentMessageException)
             {
                 var retryNumber = attemptIndex + 1;
                 var delay = _delays[attemptIndex];

@@ -1,3 +1,4 @@
+using System.Text;
 using System.Collections.Frozen;
 using Asyncomnia.Messaging.Dispatching;
 using Asyncomnia.Messaging.Inbound;
@@ -178,8 +179,13 @@ public sealed class RabbitMqMessageConsumerTests
         errorDependencies.VerifyNoCalls();
     }
 
-    [Fact]
-    public async Task ConsumeAsync_WithInvalidMetadata_DoesNotCreateScopeAndNacksWithoutRequeue()
+    [Theory]
+    [InlineData("invalid-message-id")]
+    [InlineData("invalid-correlation-id")]
+    [InlineData("malformed-json")]
+    [InlineData("null-json")]
+    [InlineData("empty-body")]
+    public async Task ConsumeAsync_WithInvalidMessage_MovesMessageToUnhandledWithoutRetriesAndAcknowledges(string invalidPart)
     {
         var createdPipelines = 0;
         await using var provider = CreateProvider(_ =>
@@ -187,34 +193,71 @@ public sealed class RabbitMqMessageConsumerTests
             createdPipelines++;
             return new DisposableInboundMessagePipeline();
         });
-        var errorDependencies = CreateErrorStrategy(deadLetteringEnabled: false);
-        errorDependencies.DelayedRetryPublisher
-            .Setup(x => x.TryPublishAsync(
-                It.IsAny<RabbitMqConsumeContext>(),
+        var errorDependencies = CreateErrorStrategy(deadLetteringEnabled: true);
+        var unhandledDependencies = CreateUnhandledStrategy();
+        BasicProperties? publishedProperties = null;
+        unhandledDependencies.Publisher
+            .Setup(x => x.PublishAsync(
+                "asyncomnia/unhandled",
+                "unhandled/events/clients/subscription/test-service",
+                true,
+                It.IsAny<BasicProperties>(),
+                It.IsAny<ReadOnlyMemory<byte>>(),
                 CancellationToken.None))
-            .ReturnsAsync(false);
-        var consumer = CreateConsumer(provider, errorDependencies.Strategy);
+            .Callback<string, string, bool, BasicProperties,
+                ReadOnlyMemory<byte>, CancellationToken>(
+                (_, _, _, properties, _, _) =>
+                    publishedProperties = properties)
+            .Returns(Task.CompletedTask);
+        var retryOptions = new InMemoryRetryOptions();
+        retryOptions.Immediately(3);
+        var consumer = CreateConsumer(
+            provider,
+            errorDependencies.Strategy,
+            unhandledDependencies.Strategy,
+            retryOptions);
         var channel = new Mock<IChannel>(MockBehavior.Strict);
         channel
-            .Setup(x => x.BasicNackAsync(1, false, false, CancellationToken.None))
+            .Setup(x => x.BasicAckAsync(1, false, CancellationToken.None))
             .Returns(ValueTask.CompletedTask);
         var properties = RabbitMqMessagePropertiesMapper.MapToBrokerProperties(
             "events/clients/client-created",
             new MessageMetadata(Guid.NewGuid(), DateTimeOffset.UtcNow));
-        properties.MessageId = "invalid";
-        var delivery = CreateDelivery(
-            new ClientCreatedEvent("Acme"),
-            properties);
+        var body = new MessageJsonSerializer().SerializeToUtf8Bytes(new ClientCreatedEvent("Acme"));
+
+        switch (invalidPart)
+        {
+            case "invalid-message-id":
+                properties.MessageId = "invalid";
+                break;
+            case "invalid-correlation-id":
+                properties.CorrelationId = "invalid";
+                break;
+            case "malformed-json":
+                body = Encoding.UTF8.GetBytes("{not-json");
+                break;
+            case "null-json":
+                body = Encoding.UTF8.GetBytes("null");
+                break;
+            case "empty-body":
+                body = [];
+                break;
+        }
 
         await consumer.ConsumeAsync(
             channel.Object,
             CreateSubscription(),
-            delivery,
+            CreateDelivery(properties, body),
             CancellationToken.None);
 
         Assert.Equal(0, createdPipelines);
-        errorDependencies.DelayedRetryPublisher.VerifyAll();
-        errorDependencies.DeadLetterPublisher.VerifyNoOtherCalls();
+        Assert.NotNull(publishedProperties);
+        Assert.Equal(
+            UnhandledMessageReason.InvalidMessage,
+            publishedProperties!.Headers![
+                "x-asyncomnia-unhandled-reason"]);
+        errorDependencies.VerifyNoCalls();
+        unhandledDependencies.Publisher.VerifyAll();
         channel.VerifyAll();
     }
 
@@ -972,6 +1015,20 @@ public sealed class RabbitMqMessageConsumerTests
             cancellationToken);
     }
 
+    private static BasicDeliverEventArgs CreateDelivery(
+        IReadOnlyBasicProperties properties,
+        byte[] body)
+    {
+        return new BasicDeliverEventArgs(
+            "consumer",
+            1,
+            false,
+            "events/clients",
+            "client-created",
+            properties,
+            body,
+            CancellationToken.None);
+    }
     private sealed record ErrorStrategyDependencies(
         RabbitMqConsumeErrorStrategy Strategy,
         Mock<IRabbitMqDeadLetterPublisher> DeadLetterPublisher,

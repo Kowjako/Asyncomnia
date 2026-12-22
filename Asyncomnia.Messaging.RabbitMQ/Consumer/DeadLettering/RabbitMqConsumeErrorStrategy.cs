@@ -1,4 +1,4 @@
-﻿using Asyncomnia.Messaging.RabbitMQ;
+﻿using Asyncomnia.Messaging.Handlers;
 using Asyncomnia.Messaging.RabbitMQ.Consumer.Retry;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -37,7 +37,7 @@ internal sealed class RabbitMqConsumeErrorStrategy(
 
         try
         {
-            if (await _delayedRetryPublisher.TryPublishAsync(context, token))
+            if (exception is not PermanentMessageException && await _delayedRetryPublisher.TryPublishAsync(context, token))
             {
                 _logger.LogWarning("Message from queue {QueueName} was scheduled for broker retry", context.QueueName);
                 return AckResponse.Ack;

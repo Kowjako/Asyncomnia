@@ -1,3 +1,4 @@
+using Asyncomnia.Messaging.Handlers;
 using Asyncomnia.Messaging.Inbound;
 using Asyncomnia.Messaging.Retry;
 using Asyncomnia.Messaging.Tests.TestDoubles;
@@ -178,6 +179,53 @@ public sealed class InMemoryRetryExecutorTests
         Assert.Equal(1, attempts);
     }
 
+    [Fact]
+    public async Task ExecuteAsync_WhenPermanentExceptionIsThrown_DoesNotRetryAndPropagatesIt()
+    {
+        var options = new InMemoryRetryOptions();
+        options.Immediately(3);
+        var attempts = 0;
+        var permanentException = new TestValidationException();
+        var logger = new CapturingLogger<InMemoryRetryExecutor>();
+        var executor = CreateExecutor(options, logger: logger);
+
+        var exception = await Assert.ThrowsAsync<TestValidationException>(
+            () => executor.ExecuteAsync(
+                CreateContext(),
+                _ =>
+                {
+                    attempts++;
+                    return Task.FromException(permanentException);
+                }));
+
+        Assert.Same(permanentException, exception);
+        Assert.Equal(1, attempts);
+        Assert.Empty(logger.Entries);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenPermanentExceptionFollowsTransientFailure_StopsRetrying()
+    {
+        var options = new InMemoryRetryOptions();
+        options.Immediately(3);
+        var attempts = 0;
+        var executor = CreateExecutor(options);
+
+        await Assert.ThrowsAsync<PermanentMessageException>(
+            () => executor.ExecuteAsync(
+                CreateContext(),
+                _ =>
+                {
+                    attempts++;
+
+                    return Task.FromException(attempts == 1
+                        ? new InvalidOperationException("transient failure")
+                        : new PermanentMessageException("permanent failure"));
+                }));
+
+        Assert.Equal(2, attempts);
+    }
+
     private static InMemoryRetryExecutor CreateExecutor(
         InMemoryRetryOptions options,
         TimeProvider? timeProvider = null,
@@ -199,4 +247,6 @@ public sealed class InMemoryRetryExecutorTests
             envelope.Message,
             envelope.Metadata);
     }
+
+    private sealed class TestValidationException() : PermanentMessageException("validation failed");
 }

@@ -117,10 +117,20 @@ internal sealed class RabbitMqMessageConsumer(
                 token);
         }
 
-        var metadata = RabbitMqMessagePropertiesMapper.MapToAsyncomniaProperties(delivery.BasicProperties);
-        var message = _messageSerializer.Deserialize(delivery.Body, descriptor.MessageType);
+        InboundMessageContext context;
 
-        var context = new InboundMessageContext(subscription.QueueName, contractType, message, metadata);
+        try
+        {
+            var metadata = RabbitMqMessagePropertiesMapper.MapToAsyncomniaProperties(delivery.BasicProperties);
+            var message = _messageSerializer.Deserialize(delivery.Body, descriptor.MessageType);
+
+            context = new InboundMessageContext(subscription.QueueName, contractType, message, metadata);
+        }
+        catch (Exception exception)
+        {
+            // Invalid metadata or payload will never become valid, so it bypasses all retries
+            return await _unhandledStrategy.HandleAsync(consumeContext, UnhandledMessageReason.InvalidMessage, token, exception);
+        }
 
         // Each in-memory retry attempt runs in its own DI scope, so it gets a fresh DbContext,
         // transaction and inbox entry. A failed attempt is rolled back as a whole, so its database

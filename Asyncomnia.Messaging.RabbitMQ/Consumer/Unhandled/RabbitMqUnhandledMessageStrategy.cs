@@ -14,7 +14,7 @@ internal sealed class RabbitMqUnhandledMessageStrategy(
     private const string SourceExchangeHeader = "x-asyncomnia-source-exchange";
     private const string SourceRoutingKeyHeader = "x-asyncomnia-source-routing-key";
 
-    public async ValueTask<AckResponse> HandleAsync(RabbitMqConsumeContext context, string reason, CancellationToken token = default)
+    public async ValueTask<AckResponse> HandleAsync(RabbitMqConsumeContext context, string reason, CancellationToken token = default, Exception? ex = null)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentException.ThrowIfNullOrWhiteSpace(reason);
@@ -33,6 +33,7 @@ internal sealed class RabbitMqUnhandledMessageStrategy(
                 token: token);
 
             logger.LogWarning(
+                ex,
                 "RabbitMQ message was moved to unhandled queue. " +
                 "SourceQueue={QueueName}, ContractType={ContractType}, Reason={Reason}",
                 context.QueueName,

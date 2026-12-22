@@ -1,3 +1,4 @@
+using Asyncomnia.Messaging.Handlers;
 using Asyncomnia.Messaging.RabbitMQ;
 using Asyncomnia.Messaging.RabbitMQ.Consumer;
 using Asyncomnia.Messaging.RabbitMQ.Consumer.DeadLettering;
@@ -141,6 +142,43 @@ public sealed class RabbitMqConsumeErrorStrategyTests
         Assert.Equal(AckResponse.NackWithRequeue, response);
         delayedRetryPublisher.VerifyAll();
         deadLetterPublisher.VerifyAll();
+    }
+
+    [Fact]
+    public async Task HandleErrorAsync_WhenExceptionIsPermanent_SkipsBrokerRetryAndDeadLetters()
+    {
+        var context = CreateContext();
+        var deadLetterPublisher = new Mock<IRabbitMqDeadLetterPublisher>(MockBehavior.Strict);
+        var delayedRetryPublisher = new Mock<IRabbitMqDelayedRetryPublisher>(MockBehavior.Strict);
+        deadLetterPublisher
+            .Setup(x => x.PublishAsync(context, CancellationToken.None))
+            .Returns(Task.CompletedTask);
+        var strategy = CreateStrategy(deadLetterPublisher, delayedRetryPublisher, true);
+
+        var response = await strategy.HandleErrorAsync(
+            context,
+            new PermanentMessageException("validation failed"));
+
+        Assert.Equal(AckResponse.Ack, response);
+        deadLetterPublisher.VerifyAll();
+        delayedRetryPublisher.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task HandleErrorAsync_WhenExceptionIsPermanentAndDeadLetteringIsDisabled_ReturnsNackWithoutRequeue()
+    {
+        var context = CreateContext();
+        var deadLetterPublisher = new Mock<IRabbitMqDeadLetterPublisher>(MockBehavior.Strict);
+        var delayedRetryPublisher = new Mock<IRabbitMqDelayedRetryPublisher>(MockBehavior.Strict);
+        var strategy = CreateStrategy(deadLetterPublisher, delayedRetryPublisher, false);
+
+        var response = await strategy.HandleErrorAsync(
+            context,
+            new PermanentMessageException("validation failed"));
+
+        Assert.Equal(AckResponse.NackWithoutRequeue, response);
+        deadLetterPublisher.VerifyNoOtherCalls();
+        delayedRetryPublisher.VerifyNoOtherCalls();
     }
 
     [Fact]
