@@ -669,7 +669,7 @@ public sealed class RabbitMqConsumerIntegrationTests
                 cancellationToken: ct);
             var properties = new BasicProperties
             {
-                Type = "Contracts.ClientDeleted, Contracts",
+                Type = "events/clients/client-deleted",
                 MessageId = Guid.NewGuid().ToString("D"),
                 DeliveryMode = DeliveryModes.Persistent
             };

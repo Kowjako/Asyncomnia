@@ -1,4 +1,4 @@
-﻿using Asyncomnia.Messaging.Internal;
+﻿using Asyncomnia.Messaging.Contracts;
 using Asyncomnia.Messaging.Internal.Serialization;
 using Asyncomnia.Messaging.Outbound;
 
@@ -42,7 +42,7 @@ internal sealed class MessageScheduler(
         var scheduleId = Guid.CreateVersion7();
 
         var delayedMessage = new DelayedMessage(scheduleId, envelope.Metadata.MessageId,
-            ClrMessageTypeResolver.GetContractType(messageType), _serializer.SerializeToString(message),
+            MessageContractResolver.Resolve(messageType).Id, _serializer.SerializeToString(message),
             envelope.Metadata.CorrelationId, envelope.Metadata.CreatedAt, deliverAt);
 
         await _writer.WriteAsync(delayedMessage, token);

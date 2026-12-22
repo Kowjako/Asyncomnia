@@ -31,19 +31,6 @@ public sealed class MessageJsonSerializerTests
     }
 
     [Fact]
-    public void Deserialize_FromString_ReturnsTypedMessage()
-    {
-        var originalMessage = new TestEvent("Acme");
-        var messageJson = _serializer.SerializeToString(originalMessage);
-
-        var message = _serializer.Deserialize(
-            messageJson,
-            typeof(TestEvent));
-
-        Assert.Equal(originalMessage, Assert.IsType<TestEvent>(message));
-    }
-
-    [Fact]
     public void Deserialize_FromUtf8Bytes_ReturnsTypedMessage()
     {
         var originalMessage = new TestCommand("run-job");
@@ -72,10 +59,6 @@ public sealed class MessageJsonSerializerTests
     {
         Assert.Throws<ArgumentException>(
             () => _serializer.Deserialize(
-                string.Empty,
-                typeof(TestEvent)));
-        Assert.Throws<ArgumentException>(
-            () => _serializer.Deserialize(
                 ReadOnlyMemory<byte>.Empty,
                 typeof(TestEvent)));
     }
@@ -85,7 +68,7 @@ public sealed class MessageJsonSerializerTests
     {
         var exception = Assert.Throws<InvalidOperationException>(
             () => _serializer.Deserialize(
-                "\"not-a-message\"",
+                Encoding.UTF8.GetBytes("\"not-a-message\""),
                 typeof(string)));
 
         Assert.Contains(nameof(IMessage), exception.Message);
@@ -96,7 +79,7 @@ public sealed class MessageJsonSerializerTests
     {
         var exception = Assert.Throws<InvalidOperationException>(
             () => _serializer.Deserialize(
-                "null",
+                Encoding.UTF8.GetBytes("null"),
                 typeof(TestEvent)));
 
         Assert.Contains(typeof(TestEvent).ToString(), exception.Message);
@@ -107,7 +90,7 @@ public sealed class MessageJsonSerializerTests
     {
         Assert.Throws<JsonException>(
             () => _serializer.Deserialize(
-                "{not-json}",
+                Encoding.UTF8.GetBytes("{not-json}"),
                 typeof(TestEvent)));
     }
 }

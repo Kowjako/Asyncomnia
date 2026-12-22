@@ -1,11 +1,10 @@
-using Asyncomnia.Messaging.Internal.Serialization;
+using System.Text;
 using Asyncomnia.Messaging.RabbitMQ;
 using Asyncomnia.Messaging.RabbitMQ.Infrastructure.Amqp.Publishing;
 using Asyncomnia.Messaging.RabbitMQ.Infrastructure.Amqp.Serialization;
 using Asyncomnia.Messaging.RabbitMQ.Infrastructure.Amqp.Topology;
-using Asyncomnia.Messaging.RabbitMQ.Routing;
-using Asyncomnia.Messaging.RabbitMQ.Tests.TestDoubles;
 using Asyncomnia.Messaging.RabbitMQ.Transport;
+using Asyncomnia.Messaging.Transport;
 using Microsoft.Extensions.Options;
 using Moq;
 using RabbitMQ.Client;
@@ -14,8 +13,11 @@ namespace Asyncomnia.Messaging.RabbitMQ.Tests.Transport;
 
 public sealed class RabbitMqOutboundTransportTests
 {
+    private const string EventContract = "events/clients/client-created";
+    private const string CommandContract = "commands/long-work-job/start-long-work-job";
+
     [Fact]
-    public async Task DispatchAsync_ForEvent_DeclaresExchangeAndPublishesSerializedMessage()
+    public async Task DispatchAsync_ForEvent_DeclaresExchangeAndPublishesBodyAsIs()
     {
         var exchangeCreator =
             new Mock<IRabbitMqExchangeCreator>(MockBehavior.Strict);
@@ -23,7 +25,6 @@ public sealed class RabbitMqOutboundTransportTests
             new Mock<IRabbitMqPublisher>(MockBehavior.Strict);
 
         var transport = CreateTransport(exchangeCreator, publisher);
-        var @event = new ClientCreatedEvent("Acme");
         var messageId = Guid.NewGuid();
         var correlationId = Guid.NewGuid();
         var createdAt = new DateTimeOffset(
@@ -38,6 +39,8 @@ public sealed class RabbitMqOutboundTransportTests
         {
             CorrelationId = correlationId
         };
+        const string messageJson = "{\"clientName\":\"Acme\",\"unknownField\":1}";
+        var message = CreateMessage(EventContract, messageJson, metadata);
 
         using var cancellationSource = new CancellationTokenSource();
         var token = cancellationSource.Token;
@@ -55,7 +58,7 @@ public sealed class RabbitMqOutboundTransportTests
             .InSequence(sequence)
             .Setup(x => x.PublishAsync(
                 "events/clients",
-                "client-created-event",
+                "client-created",
                 false,
                 It.IsAny<BasicProperties>(),
                 It.IsAny<ReadOnlyMemory<byte>>(),
@@ -69,13 +72,9 @@ public sealed class RabbitMqOutboundTransportTests
                 })
             .Returns(Task.CompletedTask);
 
-        await transport.DispatchAsync(@event, metadata, token);
+        await transport.DispatchAsync(message, token);
 
-        Assert.Equal(
-            @event,
-            new MessageJsonSerializer().Deserialize(
-                publishedBody,
-                typeof(ClientCreatedEvent)));
+        Assert.Equal(messageJson, Encoding.UTF8.GetString(publishedBody.Span));
         Assert.NotNull(publishedProperties);
         Assert.Equal(
             RabbitMqMessagePropertiesMapper.JsonContentType,
@@ -83,10 +82,7 @@ public sealed class RabbitMqOutboundTransportTests
         Assert.Equal(
             RabbitMqMessagePropertiesMapper.Utf8ContentEncoding,
             publishedProperties.ContentEncoding);
-        Assert.Equal(
-            "Asyncomnia.Messaging.RabbitMQ.Tests.TestDoubles." +
-            "ClientCreatedEvent, Asyncomnia.Messaging.RabbitMQ.Tests",
-            publishedProperties.Type);
+        Assert.Equal(EventContract, publishedProperties.Type);
         Assert.Equal(
             messageId.ToString("D"),
             publishedProperties.MessageId);
@@ -111,11 +107,8 @@ public sealed class RabbitMqOutboundTransportTests
         var publisher =
             new Mock<IRabbitMqPublisher>(MockBehavior.Strict);
         var transport = CreateTransport(exchangeCreator, publisher);
-        var command = new StartLongWorkJobCommand(Guid.NewGuid());
-        var messageId = Guid.NewGuid();
-        var metadata = new MessageMetadata(
-            messageId,
-            DateTimeOffset.UtcNow);
+        const string messageJson = "{\"jobId\":\"5d6a2c1e-8f0b-4f4e-9d61-2b0f8c3a7e11\"}";
+        var message = CreateMessage(CommandContract, messageJson);
         BasicProperties? publishedProperties = null;
         ReadOnlyMemory<byte> publishedBody = default;
         exchangeCreator
@@ -127,7 +120,7 @@ public sealed class RabbitMqOutboundTransportTests
         publisher
             .Setup(x => x.PublishAsync(
                 "commands/long-work-job",
-                "start-long-work-job-command",
+                "start-long-work-job",
                 true,
                 It.IsAny<BasicProperties>(),
                 It.IsAny<ReadOnlyMemory<byte>>(),
@@ -141,17 +134,33 @@ public sealed class RabbitMqOutboundTransportTests
                 })
             .Returns(Task.CompletedTask);
 
-        await transport.DispatchAsync(command, metadata);
+        await transport.DispatchAsync(message);
 
-        Assert.Equal(
-            command,
-            new MessageJsonSerializer().Deserialize(
-                publishedBody,
-                typeof(StartLongWorkJobCommand)));
+        Assert.Equal(messageJson, Encoding.UTF8.GetString(publishedBody.Span));
         Assert.NotNull(publishedProperties);
+        Assert.Equal(CommandContract, publishedProperties.Type);
         Assert.Null(publishedProperties.CorrelationId);
         exchangeCreator.VerifyAll();
         publisher.VerifyAll();
+    }
+
+    [Theory]
+    [InlineData("Asyncomnia.Messaging.RabbitMQ.Tests.TestDoubles.ClientCreatedEvent, Asyncomnia.Messaging.RabbitMQ.Tests")]
+    [InlineData("events/clients")]
+    [InlineData("queries/clients/client-created")]
+    public async Task DispatchAsync_WithInvalidContractType_ThrowsBeforeUsingTransportDependencies(string contractType)
+    {
+        var exchangeCreator =
+            new Mock<IRabbitMqExchangeCreator>(MockBehavior.Strict);
+        var publisher =
+            new Mock<IRabbitMqPublisher>(MockBehavior.Strict);
+        var transport = CreateTransport(exchangeCreator, publisher);
+
+        await Assert.ThrowsAsync<FormatException>(
+            () => transport.DispatchAsync(CreateMessage(contractType)));
+
+        exchangeCreator.VerifyNoOtherCalls();
+        publisher.VerifyNoOtherCalls();
     }
 
     [Fact]
@@ -172,9 +181,7 @@ public sealed class RabbitMqOutboundTransportTests
             .ThrowsAsync(declarationException);
 
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => transport.DispatchAsync(
-                new ClientCreatedEvent("Acme"),
-                CreateMetadata()));
+            () => transport.DispatchAsync(CreateMessage()));
 
         Assert.Same(declarationException, exception);
         exchangeCreator.VerifyAll();
@@ -200,7 +207,7 @@ public sealed class RabbitMqOutboundTransportTests
         publisher
             .Setup(x => x.PublishAsync(
                 "events/clients",
-                "client-created-event",
+                "client-created",
                 false,
                 It.IsAny<BasicProperties>(),
                 It.IsAny<ReadOnlyMemory<byte>>(),
@@ -208,9 +215,7 @@ public sealed class RabbitMqOutboundTransportTests
             .ThrowsAsync(publicationException);
 
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => transport.DispatchAsync(
-                new ClientCreatedEvent("Acme"),
-                CreateMetadata()));
+            () => transport.DispatchAsync(CreateMessage()));
 
         Assert.Same(publicationException, exception);
         exchangeCreator.VerifyAll();
@@ -218,7 +223,7 @@ public sealed class RabbitMqOutboundTransportTests
     }
 
     [Fact]
-    public async Task DispatchAsync_WithNullArguments_ThrowsBeforeUsingTransportDependencies()
+    public async Task DispatchAsync_WithNullMessage_ThrowsBeforeUsingTransportDependencies()
     {
         var exchangeCreator =
             new Mock<IRabbitMqExchangeCreator>(MockBehavior.Strict);
@@ -227,13 +232,7 @@ public sealed class RabbitMqOutboundTransportTests
         var transport = CreateTransport(exchangeCreator, publisher);
 
         await Assert.ThrowsAsync<ArgumentNullException>(
-            () => transport.DispatchAsync(
-                null!,
-                CreateMetadata()));
-        await Assert.ThrowsAsync<ArgumentNullException>(
-            () => transport.DispatchAsync(
-                new ClientCreatedEvent("Acme"),
-                null!));
+            () => transport.DispatchAsync(null!));
 
         exchangeCreator.VerifyNoOtherCalls();
         publisher.VerifyNoOtherCalls();
@@ -259,16 +258,14 @@ public sealed class RabbitMqOutboundTransportTests
         publisher
             .Setup(x => x.PublishAsync(
                 "events/clients",
-                "client-created-event",
+                "client-created",
                 false,
                 It.IsAny<BasicProperties>(),
                 It.IsAny<ReadOnlyMemory<byte>>(),
                 CancellationToken.None))
             .Returns(Task.CompletedTask);
 
-        await transport.DispatchAsync(
-            new ClientCreatedEvent("Acme"),
-            CreateMetadata());
+        await transport.DispatchAsync(CreateMessage());
 
         exchangeCreator.VerifyAll();
         publisher.VerifyAll();
@@ -287,8 +284,7 @@ public sealed class RabbitMqOutboundTransportTests
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
             () => transport.DispatchAsync(
-                new ClientCreatedEvent("Acme"),
-                CreateMetadata(),
+                CreateMessage(),
                 cancellationSource.Token));
 
         exchangeCreator.VerifyNoOtherCalls();
@@ -298,51 +294,27 @@ public sealed class RabbitMqOutboundTransportTests
     [Fact]
     public void Constructor_WithNullDependencies_Throws()
     {
-        var routeResolver = new MessageRouteResolver();
-        var serializer = new MessageJsonSerializer();
         var exchangeCreator =
             new Mock<IRabbitMqExchangeCreator>(MockBehavior.Strict);
         var publisher =
             new Mock<IRabbitMqPublisher>(MockBehavior.Strict);
 
-        var routeResolverException = Assert.Throws<ArgumentNullException>(
-            () => new RabbitMqOutboundTransport(
-                null!,
-                serializer,
-                exchangeCreator.Object,
-                publisher.Object,
-                Options.Create(new RabbitMqOptions())));
-        var serializerException = Assert.Throws<ArgumentNullException>(
-            () => new RabbitMqOutboundTransport(
-                routeResolver,
-                null!,
-                exchangeCreator.Object,
-                publisher.Object,
-                Options.Create(new RabbitMqOptions())));
         var exchangeCreatorException = Assert.Throws<ArgumentNullException>(
             () => new RabbitMqOutboundTransport(
-                routeResolver,
-                serializer,
                 null!,
                 publisher.Object,
                 Options.Create(new RabbitMqOptions())));
         var publisherException = Assert.Throws<ArgumentNullException>(
             () => new RabbitMqOutboundTransport(
-                routeResolver,
-                serializer,
                 exchangeCreator.Object,
                 null!,
                 Options.Create(new RabbitMqOptions())));
         var optionsException = Assert.Throws<ArgumentNullException>(
             () => new RabbitMqOutboundTransport(
-                routeResolver,
-                serializer,
                 exchangeCreator.Object,
                 publisher.Object,
                 null!));
 
-        Assert.Equal("msgRouteResolver", routeResolverException.ParamName);
-        Assert.Equal("msgSerializer", serializerException.ParamName);
         Assert.Equal("exchangeCreator", exchangeCreatorException.ParamName);
         Assert.Equal("rabbitMqPublisher", publisherException.ParamName);
         Assert.Equal("options", optionsException.ParamName);
@@ -354,8 +326,6 @@ public sealed class RabbitMqOutboundTransportTests
         bool captureUnroutableEvents = true)
     {
         return new RabbitMqOutboundTransport(
-            new MessageRouteResolver(),
-            new MessageJsonSerializer(),
             exchangeCreator.Object,
             publisher.Object,
             Options.Create(new RabbitMqOptions
@@ -364,8 +334,14 @@ public sealed class RabbitMqOutboundTransportTests
             }));
     }
 
-    private static MessageMetadata CreateMetadata()
+    private static OutboundMessage CreateMessage(
+        string contractType = EventContract,
+        string messageJson = "{\"clientName\":\"Acme\"}",
+        MessageMetadata? metadata = null)
     {
-        return new MessageMetadata(Guid.NewGuid(), DateTimeOffset.UtcNow);
+        return new OutboundMessage(
+            contractType,
+            Encoding.UTF8.GetBytes(messageJson),
+            metadata ?? new MessageMetadata(Guid.NewGuid(), DateTimeOffset.UtcNow));
     }
 }

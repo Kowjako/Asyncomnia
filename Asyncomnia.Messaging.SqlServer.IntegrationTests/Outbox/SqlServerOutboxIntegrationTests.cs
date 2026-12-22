@@ -40,7 +40,7 @@ public sealed class SqlServerOutboxIntegrationTests : IAsyncLifetime
         var claimedMessages = await store.ClaimAsync(10, TimeSpan.FromMinutes(1));
         var claimedMessage = Assert.Single(claimedMessages);
 
-        Assert.Contains(nameof(OrderCreatedEvent), claimedMessage.Message.ContractType);
+        Assert.Equal("events/orders/order-created", claimedMessage.Message.ContractType);
         Assert.Contains(orderId.ToString(), claimedMessage.Message.MessageJson);
     }
 
@@ -81,7 +81,7 @@ public sealed class SqlServerOutboxIntegrationTests : IAsyncLifetime
         var claimedMessages = await store.ClaimAsync(10, TimeSpan.FromMinutes(1));
         var claimedMessage = Assert.Single(claimedMessages);
 
-        Assert.Contains(nameof(OrderCreatedEvent), claimedMessage.Message.ContractType);
+        Assert.Equal("events/orders/order-created", claimedMessage.Message.ContractType);
         Assert.Contains(orderId.ToString(), claimedMessage.Message.MessageJson);
     }
 

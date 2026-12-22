@@ -123,7 +123,7 @@ public sealed class EntityFrameworkCoreInboxIntegrationTests : IAsyncLifetime
         var pipeline = scope.ServiceProvider.GetRequiredService<IInboundMessagePipeline>();
         var context = new InboundMessageContext(
             ConsumerId,
-            $"{typeof(InboxOrderCreatedEvent).FullName}, {typeof(InboxOrderCreatedEvent).Assembly.GetName().Name}",
+            "events/orders/inbox-order-created",
             message,
             new MessageMetadata(messageId, DateTimeOffset.UtcNow));
 

@@ -199,7 +199,7 @@ public sealed class RabbitMqMessageConsumerTests
             .Setup(x => x.BasicNackAsync(1, false, false, CancellationToken.None))
             .Returns(ValueTask.CompletedTask);
         var properties = RabbitMqMessagePropertiesMapper.MapToBrokerProperties(
-            typeof(ClientCreatedEvent),
+            "events/clients/client-created",
             new MessageMetadata(Guid.NewGuid(), DateTimeOffset.UtcNow));
         properties.MessageId = "invalid";
         var delivery = CreateDelivery(
@@ -314,13 +314,13 @@ public sealed class RabbitMqMessageConsumerTests
             .Returns(ValueTask.CompletedTask);
         var originalProperties =
             RabbitMqMessagePropertiesMapper.MapToBrokerProperties(
-                typeof(ClientCreatedEvent),
+                "events/clients/client-created",
                 new MessageMetadata(
                     Guid.NewGuid(),
                     DateTimeOffset.UtcNow));
         var properties = new BasicProperties(originalProperties)
         {
-            Type = "Contracts.ClientDeleted, Contracts"
+            Type = "events/clients/client-deleted"
         };
 
         await consumer.ConsumeAsync(
@@ -382,7 +382,7 @@ public sealed class RabbitMqMessageConsumerTests
             .Returns(ValueTask.CompletedTask);
         var originalProperties =
             RabbitMqMessagePropertiesMapper.MapToBrokerProperties(
-                typeof(ClientCreatedEvent),
+                "events/clients/client-created",
                 new MessageMetadata(
                     Guid.NewGuid(),
                     DateTimeOffset.UtcNow));
@@ -443,13 +443,13 @@ public sealed class RabbitMqMessageConsumerTests
             .Returns(ValueTask.CompletedTask);
         var originalProperties =
             RabbitMqMessagePropertiesMapper.MapToBrokerProperties(
-                typeof(ClientCreatedEvent),
+                "events/clients/client-created",
                 new MessageMetadata(
                     Guid.NewGuid(),
                     DateTimeOffset.UtcNow));
         var properties = new BasicProperties(originalProperties)
         {
-            Type = "Contracts.ClientDeleted, Contracts"
+            Type = "events/clients/client-deleted"
         };
 
         await consumer.ConsumeAsync(
@@ -929,7 +929,7 @@ public sealed class RabbitMqMessageConsumerTests
             QueueName = "events/clients/subscription/test-service",
             Bindings = new Dictionary<Type, string>
             {
-                [messageType ?? typeof(ClientCreatedEvent)] = "client-created-event"
+                [messageType ?? typeof(ClientCreatedEvent)] = "client-created"
             }.ToFrozenDictionary(),
             Settings = new RabbitMqSubscriptionSettings(
                 RabbitMqQueueType.Quorum,
@@ -947,7 +947,7 @@ public sealed class RabbitMqMessageConsumerTests
     {
         metadata ??= new MessageMetadata(Guid.NewGuid(), DateTimeOffset.UtcNow);
         var properties = RabbitMqMessagePropertiesMapper.MapToBrokerProperties(
-            typeof(ClientCreatedEvent),
+            "events/clients/client-created",
             metadata);
 
         return CreateDelivery(message, properties, deliveryTag, cancellationToken);
@@ -966,7 +966,7 @@ public sealed class RabbitMqMessageConsumerTests
             deliveryTag,
             false,
             "events/clients",
-            "client-created-event",
+            "client-created",
             properties,
             body,
             cancellationToken);

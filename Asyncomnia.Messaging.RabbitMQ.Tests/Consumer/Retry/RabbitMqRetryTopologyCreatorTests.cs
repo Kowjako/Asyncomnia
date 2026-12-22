@@ -265,7 +265,6 @@ public sealed class RabbitMqRetryTopologyCreatorTests
 
         var subscriptions = new RabbitMqSubscriptionResolver(
             catalog,
-            new MessageRouteResolver(),
             Options.Create(options),
             Options.Create(new RabbitMqOptions
             {

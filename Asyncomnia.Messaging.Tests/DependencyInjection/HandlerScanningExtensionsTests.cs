@@ -1,7 +1,7 @@
 using Asyncomnia.Messaging.DependencyInjection;
 using Asyncomnia.Messaging.Dispatching;
 using Asyncomnia.Messaging.Handlers;
-using Asyncomnia.Messaging.Internal;
+using Asyncomnia.Messaging.Contracts;
 using Asyncomnia.Messaging.Tests.TestDoubles;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -119,7 +119,7 @@ public sealed class HandlerScanningExtensionsTests
     {
         Assert.True(
             catalog.TryGet(
-                ClrMessageTypeResolver.GetContractType(typeof(TMessage)),
+                MessageContractResolver.Resolve(typeof(TMessage)).Id,
                 out var descriptor));
         Assert.NotNull(descriptor);
         Assert.Equal(typeof(TMessage), descriptor!.MessageType);

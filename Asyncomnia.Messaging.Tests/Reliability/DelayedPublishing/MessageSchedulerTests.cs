@@ -38,7 +38,7 @@ public sealed class MessageSchedulerTests
         Assert.NotEqual(Guid.Empty, scheduleId);
         Assert.Equal(scheduleId, delayedMessage.ScheduleId);
         Assert.NotEqual(Guid.Empty, delayedMessage.MessageId);
-        Assert.Equal(GetContractType(typeof(TestOutboxCommand)), delayedMessage.ContractType);
+        Assert.Equal("commands/reliability/test-outbox-command", delayedMessage.ContractType);
         Assert.Equal(correlationId, delayedMessage.CorrelationId);
         Assert.Equal(utcNow, delayedMessage.CreatedAt);
         Assert.Equal(deliverAt, delayedMessage.DeliverAt);
@@ -78,7 +78,7 @@ public sealed class MessageSchedulerTests
         await scheduler.ScheduleAsync(message, DateTimeOffset.UtcNow.AddMinutes(1));
 
         Assert.Equal(
-            GetContractType(typeof(TestDerivedEvent)),
+            "events/reliability/test-derived-event",
             Assert.IsType<DelayedMessage>(writtenMessage).ContractType);
     }
 
@@ -190,10 +190,5 @@ public sealed class MessageSchedulerTests
         services.AddAsyncomniaMessaging().UseDelayedPublishing();
 
         return services.BuildServiceProvider();
-    }
-
-    private static string GetContractType(Type messageType)
-    {
-        return $"{messageType.FullName}, {messageType.Assembly.GetName().Name}";
     }
 }

@@ -1,7 +1,9 @@
 namespace Asyncomnia.Messaging.Tests.TestDoubles;
 
+[MessageContract("tests", "test-event")]
 internal sealed record TestEvent(string Value) : IEvent;
 
+[MessageContract("tests", "test-command")]
 internal sealed record TestCommand(string Value) : ICommand;
 
 internal static class TestEnvelopeFactory

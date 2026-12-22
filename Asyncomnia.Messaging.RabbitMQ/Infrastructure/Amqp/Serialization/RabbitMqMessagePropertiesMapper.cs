@@ -1,5 +1,4 @@
-﻿using Asyncomnia.Messaging.Internal;
-using RabbitMQ.Client;
+﻿using RabbitMQ.Client;
 
 namespace Asyncomnia.Messaging.RabbitMQ.Infrastructure.Amqp.Serialization;
 
@@ -8,21 +7,16 @@ internal static class RabbitMqMessagePropertiesMapper
     public const string JsonContentType = "application/json";
     public const string Utf8ContentEncoding = "utf-8";
 
-    public static BasicProperties MapToBrokerProperties(Type messageType, MessageMetadata metadata)
+    public static BasicProperties MapToBrokerProperties(string contractType, MessageMetadata metadata)
     {
-        ArgumentNullException.ThrowIfNull(messageType);
+        ArgumentException.ThrowIfNullOrWhiteSpace(contractType);
         ArgumentNullException.ThrowIfNull(metadata);
-
-        if (!typeof(IMessage).IsAssignableFrom(messageType))
-        {
-            throw new InvalidOperationException($"Type '{messageType}' does not implement {nameof(IMessage)}");
-        }
 
         return new BasicProperties
         {
             ContentType = JsonContentType,
             ContentEncoding = Utf8ContentEncoding,
-            Type = ClrMessageTypeResolver.GetContractType(messageType),
+            Type = contractType,
             MessageId = metadata.MessageId.ToString("D"),
             CorrelationId = metadata.CorrelationId?.ToString("D"),
             Timestamp = new AmqpTimestamp(metadata.CreatedAt.ToUnixTimeSeconds()),

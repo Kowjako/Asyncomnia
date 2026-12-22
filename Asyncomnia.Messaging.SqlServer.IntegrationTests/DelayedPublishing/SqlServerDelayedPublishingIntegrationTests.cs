@@ -73,7 +73,7 @@ public sealed class SqlServerDelayedPublishingIntegrationTests : IAsyncLifetime
         var row = Assert.Single(await GetDelayedRowsAsync());
         Assert.Equal(scheduleId, row.ScheduleId);
         Assert.NotEqual(Guid.Empty, row.MessageId);
-        Assert.Contains(nameof(OrderCreatedEvent), row.ContractType);
+        Assert.Equal("events/orders/order-created", row.ContractType);
         Assert.Contains(message.OrderId.ToString(), row.MessageJson);
         Assert.Equal(correlationId, row.CorrelationId);
         Assert.Equal(UtcNow, row.CreatedAt);
@@ -489,7 +489,7 @@ public sealed class SqlServerDelayedPublishingIntegrationTests : IAsyncLifetime
         {
             ScheduleId = Guid.NewGuid(),
             MessageId = Guid.NewGuid(),
-            ContractType = "Tests.OrderCreatedEvent, Tests",
+            ContractType = "events/orders/order-created",
             MessageJson = "{}",
             CorrelationId = Guid.NewGuid(),
             CreatedAt = UtcNow,
@@ -505,8 +505,7 @@ public sealed class SqlServerDelayedPublishingIntegrationTests : IAsyncLifetime
     private sealed class SuccessfulOutboundTransport : IOutboundTransport
     {
         public Task DispatchAsync(
-            IMessage message,
-            MessageMetadata metadata,
+            OutboundMessage message,
             CancellationToken token = default)
         {
             return Task.CompletedTask;

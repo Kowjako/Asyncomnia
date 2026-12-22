@@ -1,3 +1,4 @@
+using Asyncomnia.Messaging.Contracts;
 using Asyncomnia.Messaging.Dispatching;
 using Asyncomnia.Messaging.Inbound;
 using Asyncomnia.Messaging.Inbox;
@@ -298,7 +299,7 @@ public sealed class InboxMessagePipelineTests
     {
         return new InboundMessageContext(
             "events/test/subscription/test-service",
-            $"{message.GetType().FullName}, {message.GetType().Assembly.GetName().Name}",
+            MessageContractResolver.Resolve(message.GetType()).Id,
             message,
             new MessageMetadata(Guid.NewGuid(), DateTimeOffset.UtcNow));
     }

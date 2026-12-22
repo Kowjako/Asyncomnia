@@ -289,7 +289,6 @@ public sealed class RabbitMqConsumerHostedServiceTests
             messageTypes.Select(MessageDispatchDescriptorFactory.Create));
         var resolver = new RabbitMqSubscriptionResolver(
             catalog,
-            new MessageRouteResolver(),
             Options.Create(options),
             Options.Create(new RabbitMqOptions
             {

@@ -1,4 +1,5 @@
 ﻿using System.Collections.Frozen;
+using Asyncomnia.Messaging.Contracts;
 using Asyncomnia.Messaging.Dispatching;
 using Asyncomnia.Messaging.RabbitMQ.Routing;
 using Microsoft.Extensions.Options;
@@ -7,15 +8,11 @@ namespace Asyncomnia.Messaging.RabbitMQ.Consumer;
 
 internal sealed class RabbitMqSubscriptionResolver(
     IMessageDispatchCatalog catalog,
-    MessageRouteResolver routeResolver,
     IOptions<RabbitMqConsumerOptions> options,
     IOptions<RabbitMqOptions> rabbitMqOptions)
 {
     private readonly IMessageDispatchCatalog _handlerCatalog = catalog
         ?? throw new ArgumentNullException(nameof(catalog));
-
-    private readonly MessageRouteResolver _routeResolver = routeResolver
-        ?? throw new ArgumentNullException(nameof(routeResolver));
 
     private readonly RabbitMqConsumerOptions _options = options?.Value
         ?? throw new ArgumentNullException(nameof(options));
@@ -26,7 +23,11 @@ internal sealed class RabbitMqSubscriptionResolver(
     public IReadOnlyCollection<RabbitMqSubscription> Resolve()
     {
         var routedMessages = _handlerCatalog.MessageTypes
-            .Select(mt => (MessageType: mt, Route: _routeResolver.Resolve(mt)))
+            .Select(messageType =>
+            {
+                var contract = MessageContractResolver.Resolve(messageType);
+                return (MessageType: messageType, Contract: contract, Route: MessageRoute.From(contract));
+            })
             .ToArray();
 
         return routedMessages.GroupBy(x => x.Route.ExchangeName, StringComparer.Ordinal)
@@ -40,7 +41,7 @@ internal sealed class RabbitMqSubscriptionResolver(
                                  Settings = _options.GetSubscriptionSettings(g.Key),
                                  UseUnroutableFallback =
                                      _rabbitMqOptions.CaptureUnroutableEvents &&
-                                     g.All(x => typeof(IEvent).IsAssignableFrom(x.MessageType))
+                                     g.All(x => x.Contract.Kind == MessageKind.Event)
                              })
                              .OrderBy(x => x.ExchangeName, StringComparer.Ordinal)
                              .ToArray();

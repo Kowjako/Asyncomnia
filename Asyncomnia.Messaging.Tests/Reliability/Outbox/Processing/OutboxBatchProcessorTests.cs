@@ -1,4 +1,4 @@
-using Asyncomnia.Messaging.Internal.Serialization;
+using System.Text;
 using Asyncomnia.Messaging.Outbox;
 using Asyncomnia.Messaging.Outbox.Processing;
 using Asyncomnia.Messaging.Tests.Reliability.TestDoubles;
@@ -33,25 +33,26 @@ public sealed class OutboxBatchProcessorTests
     }
 
     [Fact]
-    public async Task ProcessBatchAsync_WithValidMessage_DeserializesDispatchesAndCompletesIt()
+    public async Task ProcessBatchAsync_WithValidMessage_DispatchesStoredContractAndJsonAndCompletesIt()
     {
         var options = new OutboxOptions();
-        var claimedMessage = CreateClaimedMessage();
+        // Neither the contract nor the JSON shape belongs to any CLR type - the processor must not need one
+        const string contractType = "events/removed-group/removed-event";
+        const string messageJson = "{\"value\":\"event-value\",\"unknownField\":42}";
+        var claimedMessage = CreateClaimedMessage(contractType: contractType, messageJson: messageJson);
         var store = new Mock<IOutboxStore>(MockBehavior.Strict);
         var transport = new Mock<IOutboundTransport>(MockBehavior.Strict);
-        IMessage? dispatchedMessage = null;
-        MessageMetadata? dispatchedMetadata = null;
+        OutboundMessage? dispatchedMessage = null;
         CancellationToken dispatchedToken = default;
         using var cancellationTokenSource = new CancellationTokenSource();
         store
             .Setup(x => x.ClaimAsync(options.BatchSize, options.LeaseDuration, cancellationTokenSource.Token))
             .ReturnsAsync([claimedMessage]);
         transport
-            .Setup(x => x.DispatchAsync(It.IsAny<IMessage>(), It.IsAny<MessageMetadata>(), cancellationTokenSource.Token))
-            .Callback<IMessage, MessageMetadata, CancellationToken>((message, metadata, token) =>
+            .Setup(x => x.DispatchAsync(It.IsAny<OutboundMessage>(), cancellationTokenSource.Token))
+            .Callback<OutboundMessage, CancellationToken>((message, token) =>
             {
                 dispatchedMessage = message;
-                dispatchedMetadata = metadata;
                 dispatchedToken = token;
             })
             .Returns(Task.CompletedTask);
@@ -66,9 +67,10 @@ public sealed class OutboxBatchProcessorTests
         var processedCount = await processor.ProcessBatchAsync(cancellationTokenSource.Token);
 
         Assert.Equal(1, processedCount);
-        var @event = Assert.IsType<TestOutboxEvent>(dispatchedMessage);
-        Assert.Equal("event-value", @event.Value);
-        Assert.NotNull(dispatchedMetadata);
+        Assert.NotNull(dispatchedMessage);
+        Assert.Equal(contractType, dispatchedMessage.ContractType);
+        Assert.Equal(messageJson, Encoding.UTF8.GetString(dispatchedMessage.Body.Span));
+        var dispatchedMetadata = dispatchedMessage.Metadata;
         Assert.Equal(claimedMessage.Message.MessageId, dispatchedMetadata.MessageId);
         Assert.Equal(claimedMessage.Message.CorrelationId, dispatchedMetadata.CorrelationId);
         Assert.Equal(claimedMessage.Message.CreatedAt, dispatchedMetadata.CreatedAt);
@@ -92,7 +94,7 @@ public sealed class OutboxBatchProcessorTests
         var store = CreateStoreReturning(options, claimedMessage);
         var transport = new Mock<IOutboundTransport>(MockBehavior.Strict);
         transport
-            .Setup(x => x.DispatchAsync(It.IsAny<IMessage>(), It.IsAny<MessageMetadata>(), It.IsAny<CancellationToken>()))
+            .Setup(x => x.DispatchAsync(It.IsAny<OutboundMessage>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("Transport failed"));
         store
             .Setup(x => x.ScheduleRetryAsync(
@@ -126,7 +128,7 @@ public sealed class OutboxBatchProcessorTests
         var store = CreateStoreReturning(options, claimedMessage);
         var transport = new Mock<IOutboundTransport>(MockBehavior.Strict);
         transport
-            .Setup(x => x.DispatchAsync(It.IsAny<IMessage>(), It.IsAny<MessageMetadata>(), It.IsAny<CancellationToken>()))
+            .Setup(x => x.DispatchAsync(It.IsAny<OutboundMessage>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("Transport failed"));
         store
             .Setup(x => x.FailAsync(
@@ -178,66 +180,6 @@ public sealed class OutboxBatchProcessorTests
     }
 
     [Fact]
-    public async Task ProcessBatchAsync_WhenContractTypeCannotBeResolved_SchedulesRetry()
-    {
-        var options = new OutboxOptions();
-        var claimedMessage = CreateClaimedMessage(contractType: "Missing.Message, Missing.Contracts");
-        var store = CreateStoreReturning(options, claimedMessage);
-        var transport = new Mock<IOutboundTransport>(MockBehavior.Strict);
-        store
-            .Setup(x => x.ScheduleRetryAsync(
-                claimedMessage.Message.MessageId,
-                claimedMessage.LeaseId,
-                It.Is<string>(error => error.Contains("Could not resolve message contract type")),
-                options.RetryDelay,
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
-        var processor = CreateProcessor(store.Object, transport.Object, options);
-
-        await processor.ProcessBatchAsync();
-
-        transport.VerifyNoOtherCalls();
-        store.Verify(
-            x => x.ScheduleRetryAsync(
-                claimedMessage.Message.MessageId,
-                claimedMessage.LeaseId,
-                It.IsAny<string>(),
-                options.RetryDelay,
-                It.IsAny<CancellationToken>()),
-            Times.Once);
-    }
-
-    [Fact]
-    public async Task ProcessBatchAsync_WhenMessageJsonIsInvalid_SchedulesRetryWithoutDispatching()
-    {
-        var options = new OutboxOptions();
-        var claimedMessage = CreateClaimedMessage(messageJson: "{");
-        var store = CreateStoreReturning(options, claimedMessage);
-        var transport = new Mock<IOutboundTransport>(MockBehavior.Strict);
-        store
-            .Setup(x => x.ScheduleRetryAsync(
-                claimedMessage.Message.MessageId,
-                claimedMessage.LeaseId,
-                It.IsAny<string>(),
-                options.RetryDelay,
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
-        var processor = CreateProcessor(store.Object, transport.Object, options);
-
-        await processor.ProcessBatchAsync();
-
-        transport.VerifyNoOtherCalls();
-        store.Verify(
-            x => x.ScheduleRetryAsync(
-                claimedMessage.Message.MessageId,
-                claimedMessage.LeaseId,
-                It.IsAny<string>(),
-                options.RetryDelay,
-                It.IsAny<CancellationToken>()),
-            Times.Once);
-    }
-
-    [Fact]
     public async Task ProcessBatchAsync_WhenCancellationIsRequested_PropagatesCancellationWithoutChangingState()
     {
         var options = new OutboxOptions();
@@ -250,7 +192,7 @@ public sealed class OutboxBatchProcessorTests
             .Setup(x => x.ClaimAsync(options.BatchSize, options.LeaseDuration, cancellationTokenSource.Token))
             .ReturnsAsync([claimedMessage]);
         transport
-            .Setup(x => x.DispatchAsync(It.IsAny<IMessage>(), It.IsAny<MessageMetadata>(), cancellationTokenSource.Token))
+            .Setup(x => x.DispatchAsync(It.IsAny<OutboundMessage>(), cancellationTokenSource.Token))
             .ThrowsAsync(new OperationCanceledException(cancellationTokenSource.Token));
         var processor = CreateProcessor(store.Object, transport.Object, options);
 
@@ -272,7 +214,7 @@ public sealed class OutboxBatchProcessorTests
         var transport = new Mock<IOutboundTransport>(MockBehavior.Strict);
         var logger = new CapturingLogger<OutboxBatchProcessor>();
         transport
-            .Setup(x => x.DispatchAsync(It.IsAny<IMessage>(), It.IsAny<MessageMetadata>(), It.IsAny<CancellationToken>()))
+            .Setup(x => x.DispatchAsync(It.IsAny<OutboundMessage>(), It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
         store
             .Setup(x => x.CompleteAsync(
@@ -305,17 +247,15 @@ public sealed class OutboxBatchProcessorTests
         return new OutboxBatchProcessor(
             store,
             transport,
-            new MessageJsonSerializer(),
             Options.Create(options),
             logger ?? NullLogger<OutboxBatchProcessor>.Instance);
     }
 
     private static ClaimedOutboxMessage CreateClaimedMessage(int attemptNumber = 1, string? contractType = null, string messageJson = "{\"value\":\"event-value\"}")
     {
-        var messageType = typeof(TestOutboxEvent);
         var outboxMessage = new OutboxMessage(
             Guid.NewGuid(),
-            contractType ?? $"{messageType.FullName}, {messageType.Assembly.GetName().Name}",
+            contractType ?? "events/reliability/test-outbox-event",
             messageJson,
             Guid.NewGuid(),
             new DateTimeOffset(2026, 11, 5, 12, 0, 0, TimeSpan.Zero));

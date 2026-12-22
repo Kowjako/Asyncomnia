@@ -1,5 +1,4 @@
 using Asyncomnia.Messaging.RabbitMQ.Infrastructure.Amqp.Serialization;
-using Asyncomnia.Messaging.RabbitMQ.Tests.TestDoubles;
 using RabbitMQ.Client;
 
 namespace Asyncomnia.Messaging.RabbitMQ.Tests.Infrastructure.Amqp.Serialization;
@@ -7,7 +6,7 @@ namespace Asyncomnia.Messaging.RabbitMQ.Tests.Infrastructure.Amqp.Serialization;
 public sealed class RabbitMqMessagePropertiesMapperTests
 {
     [Fact]
-    public void MapToBrokerProperties_WithMessageTypeAndMetadata_ReturnsPersistentJsonProperties()
+    public void MapToBrokerProperties_WithContractTypeAndMetadata_ReturnsPersistentJsonProperties()
     {
         var messageId = Guid.NewGuid();
         var correlationId = Guid.NewGuid();
@@ -18,15 +17,12 @@ public sealed class RabbitMqMessagePropertiesMapperTests
         };
 
         var properties = RabbitMqMessagePropertiesMapper.MapToBrokerProperties(
-            typeof(ClientCreatedEvent),
+            "events/clients/client-created",
             metadata);
 
         Assert.Equal(RabbitMqMessagePropertiesMapper.JsonContentType, properties.ContentType);
         Assert.Equal(RabbitMqMessagePropertiesMapper.Utf8ContentEncoding, properties.ContentEncoding);
-        Assert.Equal(
-            "Asyncomnia.Messaging.RabbitMQ.Tests.TestDoubles." +
-            "ClientCreatedEvent, Asyncomnia.Messaging.RabbitMQ.Tests",
-            properties.Type);
+        Assert.Equal("events/clients/client-created", properties.Type);
         Assert.Equal(messageId.ToString("D"), properties.MessageId);
         Assert.Equal(correlationId.ToString("D"), properties.CorrelationId);
         Assert.Equal(createdAt.ToUnixTimeSeconds(), properties.Timestamp.UnixTime);
@@ -39,30 +35,22 @@ public sealed class RabbitMqMessagePropertiesMapperTests
         var metadata = new MessageMetadata(Guid.NewGuid(), DateTimeOffset.UtcNow);
 
         var properties = RabbitMqMessagePropertiesMapper.MapToBrokerProperties(
-            typeof(ClientCreatedEvent),
+            "events/clients/client-created",
             metadata);
 
         Assert.Null(properties.CorrelationId);
     }
 
-    [Fact]
-    public void MapToBrokerProperties_WhenMessageTypeDoesNotImplementIMessage_Throws()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(" ")]
+    public void MapToBrokerProperties_WhenContractTypeIsEmpty_Throws(string? contractType)
     {
         var metadata = new MessageMetadata(Guid.NewGuid(), DateTimeOffset.UtcNow);
 
-        var exception = Assert.Throws<InvalidOperationException>(
-            () => RabbitMqMessagePropertiesMapper.MapToBrokerProperties(typeof(string), metadata));
-
-        Assert.Contains(nameof(IMessage), exception.Message);
-    }
-
-    [Fact]
-    public void MapToBrokerProperties_WhenMessageTypeIsNull_Throws()
-    {
-        var metadata = new MessageMetadata(Guid.NewGuid(), DateTimeOffset.UtcNow);
-
-        Assert.Throws<ArgumentNullException>(
-            () => RabbitMqMessagePropertiesMapper.MapToBrokerProperties(null!, metadata));
+        Assert.ThrowsAny<ArgumentException>(
+            () => RabbitMqMessagePropertiesMapper.MapToBrokerProperties(contractType!, metadata));
     }
 
     [Fact]
@@ -70,7 +58,7 @@ public sealed class RabbitMqMessagePropertiesMapperTests
     {
         Assert.Throws<ArgumentNullException>(
             () => RabbitMqMessagePropertiesMapper.MapToBrokerProperties(
-                typeof(ClientCreatedEvent),
+                "events/clients/client-created",
                 null!));
     }
 

@@ -18,15 +18,6 @@ internal sealed class MessageJsonSerializer
         return JsonSerializer.SerializeToUtf8Bytes(message, message.GetType(), Options);
     }
 
-    public IMessage Deserialize(string messageJson, Type messageType)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(messageJson);
-        ValidateMessageType(messageType);
-
-        return JsonSerializer.Deserialize(messageJson, messageType, Options) as IMessage
-            ?? throw CreateDeserializationException(messageType);
-    }
-
     public IMessage Deserialize(ReadOnlyMemory<byte> body, Type messageType)
     {
         if (body.IsEmpty)

@@ -33,7 +33,7 @@ public sealed class RabbitMqOutboundTransportIntegrationTests
         var queueName = await DeclareBoundQueueAsync(
             channel,
             "events/clients",
-            "client-created-event",
+            "client-created",
             token);
         await using var scope = provider.CreateAsyncScope();
         var publisher = scope.ServiceProvider.GetRequiredService<IEventPublisher>();
@@ -54,7 +54,7 @@ public sealed class RabbitMqOutboundTransportIntegrationTests
 
         Assert.Equal(@event, receivedEvent);
         Assert.Equal("events/clients", result.Exchange);
-        Assert.Equal("client-created-event", result.RoutingKey);
+        Assert.Equal("client-created", result.RoutingKey);
         Assert.True(Guid.TryParse(result.BasicProperties.MessageId, out var messageId));
         Assert.NotEqual(Guid.Empty, messageId);
         Assert.Equal(correlationId.ToString("D"), result.BasicProperties.CorrelationId);
@@ -63,11 +63,11 @@ public sealed class RabbitMqOutboundTransportIntegrationTests
             earliestTimestamp,
             latestTimestamp);
         Assert.Equal(DeliveryModes.Persistent, result.BasicProperties.DeliveryMode);
-        Assert.Contains(nameof(ClientCreatedEvent), result.BasicProperties.Type);
+        Assert.Equal("events/clients/client-created", result.BasicProperties.Type);
     }
 
     [Fact]
-    public async Task PublishAsync_WithExplicitRoutingKey_RoutesEventToConfiguredBinding()
+    public async Task PublishAsync_ForAnotherContractInSameGroup_RoutesEventToItsBinding()
     {
         await using var provider = CreateProvider();
         using var cancellationTokenSource = new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -146,9 +146,9 @@ public sealed class RabbitMqOutboundTransportIntegrationTests
 
         Assert.Equal(@event, receivedEvent);
         Assert.Equal("events/unhandled-events", result.Exchange);
-        Assert.Equal("unhandled-integration-event", result.RoutingKey);
-        Assert.Contains(
-            nameof(UnhandledIntegrationEvent),
+        Assert.Equal("unhandled-integration", result.RoutingKey);
+        Assert.Equal(
+            "events/unhandled-events/unhandled-integration",
             result.BasicProperties.Type);
     }
 

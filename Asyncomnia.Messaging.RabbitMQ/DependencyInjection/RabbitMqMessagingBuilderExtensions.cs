@@ -8,7 +8,6 @@ using Asyncomnia.Messaging.RabbitMQ.Infrastructure.Amqp.Channels;
 using Asyncomnia.Messaging.RabbitMQ.Infrastructure.Amqp.Connection;
 using Asyncomnia.Messaging.RabbitMQ.Infrastructure.Amqp.Publishing;
 using Asyncomnia.Messaging.RabbitMQ.Infrastructure.Amqp.Topology;
-using Asyncomnia.Messaging.RabbitMQ.Routing;
 using Asyncomnia.Messaging.RabbitMQ.Transport;
 using Asyncomnia.Messaging.Transport;
 using Microsoft.Extensions.DependencyInjection;
@@ -51,7 +50,6 @@ public static class RabbitMqMessagingBuilderExtensions
 
         services.AddOptions<RabbitMqOptions>().Configure(configuration.ApplyTo).ValidateOnStart();
 
-        services.TryAddSingleton<MessageRouteResolver>();
         services.TryAddSingleton<IOutboundTransport, RabbitMqOutboundTransport>();
     }
 

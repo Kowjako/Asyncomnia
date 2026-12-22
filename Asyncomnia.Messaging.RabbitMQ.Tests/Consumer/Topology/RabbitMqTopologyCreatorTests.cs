@@ -54,7 +54,7 @@ public sealed class RabbitMqTopologyCreatorTests
             channel,
             "events/clients/subscription/test-service",
             "events/clients",
-            "client-created-event");
+            "client-created");
 
         var subscriptions = await creator.DeclareAsync();
 
@@ -64,7 +64,7 @@ public sealed class RabbitMqTopologyCreatorTests
             "events/clients/subscription/test-service",
             subscription.QueueName);
         Assert.Equal(
-            ["client-contract-signed", "client-created-event"],
+            ["client-contract-signed", "client-created"],
             subscription.Bindings.Values.OrderBy(
                 routingKey => routingKey,
                 StringComparer.Ordinal));
@@ -87,12 +87,12 @@ public sealed class RabbitMqTopologyCreatorTests
             channel,
             "commands/long-work-job",
             "commands/long-work-job/subscription/test-service",
-            "start-long-work-job-command");
+            "start-long-work-job");
         SetupTopology(
             channel,
             "events/clients",
             "events/clients/subscription/test-service",
-            "client-created-event");
+            "client-created");
 
         var subscriptions = await creator.DeclareAsync();
 
@@ -125,7 +125,7 @@ public sealed class RabbitMqTopologyCreatorTests
             channel,
             "events/clients/subscription/test-service",
             "events/clients",
-            "client-created-event");
+            "client-created");
 
         var subscriptions = await creator.DeclareAsync();
 
@@ -157,7 +157,7 @@ public sealed class RabbitMqTopologyCreatorTests
             channel,
             "events/clients/subscription/test-service",
             "events/clients",
-            "client-created-event");
+            "client-created");
 
         var subscriptions = await creator.DeclareAsync();
 
@@ -205,7 +205,7 @@ public sealed class RabbitMqTopologyCreatorTests
             channel,
             "events/clients/subscription/test-service",
             "events/clients",
-            "client-created-event");
+            "client-created");
         channel
             .Setup(x => x.DisposeAsync())
             .Returns(ValueTask.CompletedTask);
@@ -363,7 +363,6 @@ public sealed class RabbitMqTopologyCreatorTests
 
         return new RabbitMqSubscriptionResolver(
             catalog,
-            new MessageRouteResolver(),
             Options.Create(options),
             Options.Create(new RabbitMqOptions
             {

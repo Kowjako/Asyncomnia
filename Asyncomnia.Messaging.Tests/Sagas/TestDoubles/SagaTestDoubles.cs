@@ -3,14 +3,19 @@ using Asyncomnia.Messaging.Sagas.Persistence;
 
 namespace Asyncomnia.Messaging.Tests.Sagas.TestDoubles;
 
+[MessageContract("sagas", "test-event")]
 internal sealed record TestEvent(Guid SagaId, string Value = "value") : IEvent;
 
+[MessageContract("sagas", "second-test-event")]
 internal sealed record SecondTestEvent(Guid SagaId) : IEvent;
 
+[MessageContract("sagas", "third-test-event")]
 internal sealed record ThirdTestEvent(Guid SagaId) : IEvent;
 
+[MessageContract("sagas", "test-command")]
 internal sealed record TestCommand(Guid SagaId, string Value = "value") : ICommand;
 
+[MessageContract("sagas", "scheduled-timeout")]
 internal sealed record ScheduledTimeout : IEvent;
 
 internal sealed class TestSagaInstance : AsyncomniaSagaInstance

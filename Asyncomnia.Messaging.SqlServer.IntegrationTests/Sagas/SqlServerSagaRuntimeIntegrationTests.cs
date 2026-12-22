@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Asyncomnia.Messaging.Contracts;
 using Asyncomnia.Messaging.DependencyInjection;
 using Asyncomnia.Messaging.Inbound;
 using Asyncomnia.Messaging.SqlServer.IntegrationTests.Infrastructure;
@@ -422,8 +423,7 @@ public sealed class SqlServerSagaRuntimeIntegrationTests : IAsyncLifetime
 
     private static string GetContractType<TMessage>()
     {
-        var type = typeof(TMessage);
-        return $"{type.FullName}, {type.Assembly.GetName().Name}";
+        return MessageContractResolver.Resolve(typeof(TMessage)).Id;
     }
 
     private sealed class OutboxRow
@@ -434,35 +434,45 @@ public sealed class SqlServerSagaRuntimeIntegrationTests : IAsyncLifetime
     }
 }
 
+[MessageContract("integration-sagas", "start-integration-order-saga")]
 public sealed record StartIntegrationOrderSaga(
     Guid SagaId,
     Guid OrderId,
     string Customer) : IEvent;
 
+[MessageContract("integration-sagas", "complete-integration-order-saga")]
 public sealed record CompleteIntegrationOrderSaga(
     Guid SagaId,
     string Reason) : ICommand;
 
+[MessageContract("integration-sagas", "increment-integration-saga")]
 public sealed record IncrementIntegrationSaga(Guid SagaId) : ICommand;
 
+[MessageContract("integration-sagas", "fail-integration-order-saga")]
 public sealed record FailIntegrationOrderSaga(
     Guid SagaId,
     Guid OrderId) : IEvent;
 
+[MessageContract("integration-sagas", "integration-stock-calculated")]
 public sealed record IntegrationStockCalculated(Guid SagaId, int Cost) : IEvent;
 
+[MessageContract("integration-sagas", "integration-price-calculated")]
 public sealed record IntegrationPriceCalculated(Guid SagaId, int Price) : IEvent;
 
+[MessageContract("integration-sagas", "integration-delivery-calculated")]
 public sealed record IntegrationDeliveryCalculated(Guid SagaId, int Cost) : IEvent;
 
+[MessageContract("integration-sagas", "integration-failing-join-started")]
 public sealed record IntegrationFailingJoinStarted(
     Guid SagaId,
     Guid OrderId) : IEvent;
 
+[MessageContract("integration-sagas", "integration-failing-join-finished")]
 public sealed record IntegrationFailingJoinFinished(
     Guid SagaId,
     Guid OrderId) : IEvent;
 
+[MessageContract("integration-sagas", "integration-saga-progressed")]
 public sealed record IntegrationSagaProgressed(
     Guid SagaId,
     string Stage) : IEvent;

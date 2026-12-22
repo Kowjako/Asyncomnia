@@ -1,4 +1,4 @@
-﻿using Asyncomnia.Messaging.Internal;
+﻿using Asyncomnia.Messaging.Contracts;
 using Asyncomnia.Messaging.Internal.Serialization;
 using Asyncomnia.Messaging.Outbound;
 
@@ -23,8 +23,7 @@ internal sealed class OutboxMessagePipeline(MessageJsonSerializer serializer, IO
     {
         ArgumentNullException.ThrowIfNull(envelope);
 
-        var messageType = envelope.Message.GetType();
-        var contractType = ClrMessageTypeResolver.GetContractType(messageType);
+        var contractType = MessageContractResolver.Resolve(envelope.Message.GetType()).Id;
         var messageJson = serializer.SerializeToString(envelope.Message);
 
         var outboxMessage = new OutboxMessage(envelope.Metadata.MessageId,

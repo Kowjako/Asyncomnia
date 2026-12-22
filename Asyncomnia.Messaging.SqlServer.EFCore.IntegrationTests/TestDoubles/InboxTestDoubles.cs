@@ -2,6 +2,7 @@ using Asyncomnia.Messaging.Handlers;
 
 namespace Asyncomnia.Messaging.SqlServer.EFCore.IntegrationTests.TestDoubles;
 
+[MessageContract("orders", "inbox-order-created")]
 internal sealed record InboxOrderCreatedEvent(Guid OrderId, string Description) : IEvent;
 
 internal sealed class InboxHandlerProbe

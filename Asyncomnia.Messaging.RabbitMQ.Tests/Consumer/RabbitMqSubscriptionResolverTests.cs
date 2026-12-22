@@ -42,7 +42,7 @@ public sealed class RabbitMqSubscriptionResolverTests
             "client-contract-signed",
             subscription.Bindings[typeof(ClientContractSignedEvent)]);
         Assert.Equal(
-            "client-created-event",
+            "client-created",
             subscription.Bindings[typeof(ClientCreatedEvent)]);
     }
 
@@ -66,7 +66,7 @@ public sealed class RabbitMqSubscriptionResolverTests
                     "commands/long-work-job/subscription/worker-service",
                     subscription.QueueName);
                 var binding = Assert.Single(subscription.Bindings);
-                Assert.Equal("start-long-work-job-command", binding.Value);
+                Assert.Equal("start-long-work-job", binding.Value);
                 Assert.Equal(typeof(StartLongWorkJobCommand), binding.Key);
             },
             subscription =>
@@ -77,7 +77,7 @@ public sealed class RabbitMqSubscriptionResolverTests
                     "events/clients/subscription/worker-service",
                     subscription.QueueName);
                 var binding = Assert.Single(subscription.Bindings);
-                Assert.Equal("client-created-event", binding.Value);
+                Assert.Equal("client-created", binding.Value);
                 Assert.Equal(typeof(ClientCreatedEvent), binding.Key);
             });
     }
@@ -185,7 +185,6 @@ public sealed class RabbitMqSubscriptionResolverTests
         var exception = Assert.Throws<ArgumentNullException>(() =>
             new RabbitMqSubscriptionResolver(
                 catalog,
-                new MessageRouteResolver(),
                 Options.Create(new RabbitMqConsumerOptions()),
                 null!));
 
@@ -211,7 +210,6 @@ public sealed class RabbitMqSubscriptionResolverTests
 
         return new RabbitMqSubscriptionResolver(
             catalog,
-            new MessageRouteResolver(),
             Options.Create(options),
             Options.Create(new RabbitMqOptions
             {

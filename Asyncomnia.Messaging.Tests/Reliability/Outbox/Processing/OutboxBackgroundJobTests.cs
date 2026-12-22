@@ -1,4 +1,3 @@
-using Asyncomnia.Messaging.Internal.Serialization;
 using Asyncomnia.Messaging.Outbox;
 using Asyncomnia.Messaging.Outbox.Processing;
 using Asyncomnia.Messaging.Tests.Reliability.TestDoubles;
@@ -81,7 +80,7 @@ public sealed class OutboxBackgroundJobTests
         });
         var transport = new Mock<IOutboundTransport>(MockBehavior.Strict);
         transport
-            .Setup(x => x.DispatchAsync(It.IsAny<IMessage>(), It.IsAny<MessageMetadata>(), It.IsAny<CancellationToken>()))
+            .Setup(x => x.DispatchAsync(It.IsAny<OutboundMessage>(), It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
         await using var provider = CreateProvider(() =>
         {
@@ -193,18 +192,15 @@ public sealed class OutboxBackgroundJobTests
         return new OutboxBatchProcessor(
             store,
             transport,
-            new MessageJsonSerializer(),
             Options.Create(options),
             NullLogger<OutboxBatchProcessor>.Instance);
     }
 
     private static ClaimedOutboxMessage CreateClaimedMessage()
     {
-        var messageType = typeof(TestOutboxEvent);
-
         var outboxMessage = new OutboxMessage(
             Guid.NewGuid(),
-            $"{messageType.FullName}, {messageType.Assembly.GetName().Name}",
+            "events/reliability/test-outbox-event",
             "{\"value\":\"event-value\"}",
             null,
             DateTimeOffset.UtcNow);

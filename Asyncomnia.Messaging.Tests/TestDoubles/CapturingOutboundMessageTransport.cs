@@ -4,18 +4,15 @@ namespace Asyncomnia.Messaging.Tests.TestDoubles;
 
 internal sealed class CapturingOutboundMessageTransport : IOutboundTransport
 {
-    public IMessage? Message { get; private set; }
-
-    public MessageMetadata? Metadata { get; private set; }
+    public OutboundMessage? Message { get; private set; }
 
     public CancellationToken CancellationToken { get; private set; }
 
     public int DispatchCalls { get; private set; }
 
-    public Task DispatchAsync(IMessage message, MessageMetadata metadata, CancellationToken token = default)
+    public Task DispatchAsync(OutboundMessage message, CancellationToken token = default)
     {
         Message = message;
-        Metadata = metadata;
         CancellationToken = token;
         DispatchCalls++;
 

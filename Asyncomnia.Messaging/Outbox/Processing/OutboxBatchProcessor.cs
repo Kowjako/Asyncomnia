@@ -1,6 +1,4 @@
-﻿using Asyncomnia.Messaging.Internal;
-using Asyncomnia.Messaging.Internal.Serialization;
-using Asyncomnia.Messaging.Outbox;
+﻿using System.Text;
 using Asyncomnia.Messaging.Transport;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -11,20 +9,17 @@ internal sealed class OutboxBatchProcessor
 {
     private readonly IOutboxStore _outboxStore;
     private readonly IOutboundTransport _transport;
-    private readonly MessageJsonSerializer _serializer;
     private readonly OutboxOptions _options;
     private readonly ILogger<OutboxBatchProcessor> _logger;
 
     public OutboxBatchProcessor(
         IOutboxStore outboxStore,
         IOutboundTransport transport,
-        MessageJsonSerializer serializer,
         IOptions<OutboxOptions> options,
         ILogger<OutboxBatchProcessor> logger)
     {
         _outboxStore = outboxStore;
         _transport = transport;
-        _serializer = serializer;
         _options = options.Value;
         _logger = logger;
     }
@@ -58,15 +53,17 @@ internal sealed class OutboxBatchProcessor
 
         try
         {
-            var clrType = ClrMessageTypeResolver.Resolve(claimedMessage.Message.ContractType);
-            var message = _serializer.Deserialize(claimedMessage.Message.MessageJson, clrType);
-
             var metadata = new MessageMetadata(claimedMessage.Message.MessageId, claimedMessage.Message.CreatedAt)
             {
                 CorrelationId = claimedMessage.Message.CorrelationId,
             };
 
-            await _transport.DispatchAsync(message, metadata, token);
+            var outboundMessage = new OutboundMessage(
+                claimedMessage.Message.ContractType,
+                Encoding.UTF8.GetBytes(claimedMessage.Message.MessageJson),
+                metadata);
+
+            await _transport.DispatchAsync(outboundMessage, token);
 
             var completed = await _outboxStore.CompleteAsync(metadata.MessageId, claimedMessage.LeaseId, token);
             if (!completed)

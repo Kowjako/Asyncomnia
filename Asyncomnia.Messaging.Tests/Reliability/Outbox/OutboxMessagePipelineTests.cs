@@ -34,7 +34,7 @@ public sealed class OutboxMessagePipelineTests
 
         var outboxMessage = Assert.IsType<OutboxMessage>(writtenMessage);
         Assert.NotEqual(Guid.Empty, outboxMessage.MessageId);
-        Assert.Equal(GetContractType(typeof(TestOutboxEvent)), outboxMessage.ContractType);
+        Assert.Equal("events/reliability/test-outbox-event", outboxMessage.ContractType);
         Assert.Equal(correlationId, outboxMessage.CorrelationId);
         Assert.Equal(utcNow, outboxMessage.CreatedAt);
         Assert.Equal(cancellationTokenSource.Token, writtenToken);
@@ -59,7 +59,7 @@ public sealed class OutboxMessagePipelineTests
         await sender.SendAsync(command);
 
         var outboxMessage = Assert.IsType<OutboxMessage>(writtenMessage);
-        Assert.Equal(GetContractType(typeof(TestOutboxCommand)), outboxMessage.ContractType);
+        Assert.Equal("commands/reliability/test-outbox-command", outboxMessage.ContractType);
 
         using var json = JsonDocument.Parse(outboxMessage.MessageJson);
         Assert.Equal(command.Value, json.RootElement.GetProperty("value").GetString());
@@ -81,7 +81,7 @@ public sealed class OutboxMessagePipelineTests
         await publisher.PublishAsync(@event);
 
         var outboxMessage = Assert.IsType<OutboxMessage>(writtenMessage);
-        Assert.Equal(GetContractType(typeof(TestDerivedEvent)), outboxMessage.ContractType);
+        Assert.Equal("events/reliability/test-derived-event", outboxMessage.ContractType);
 
         using var json = JsonDocument.Parse(outboxMessage.MessageJson);
         Assert.Equal("derived-value", json.RootElement.GetProperty("value").GetString());
@@ -103,6 +103,21 @@ public sealed class OutboxMessagePipelineTests
             () => publisher.PublishAsync(new TestOutboxEvent("value")));
 
         Assert.Same(expectedException, exception);
+    }
+
+    [Fact]
+    public async Task PublishAsync_WhenMessageDoesNotDeclareContract_ThrowsWithoutWriting()
+    {
+        var writer = new Mock<IOutboxWriter>(MockBehavior.Strict);
+        await using var provider = CreateProvider(DateTimeOffset.UtcNow, writer.Object);
+        await using var scope = provider.CreateAsyncScope();
+        var publisher = scope.ServiceProvider.GetRequiredService<IEventPublisher>();
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => publisher.PublishAsync(new EventWithoutContract()));
+
+        Assert.Contains(nameof(MessageContractAttribute), exception.Message);
+        writer.VerifyNoOtherCalls();
     }
 
     private static Mock<IOutboxWriter> CreateWriter(Action<OutboxMessage, CancellationToken> onWrite)
@@ -127,8 +142,5 @@ public sealed class OutboxMessagePipelineTests
         return services.BuildServiceProvider();
     }
 
-    private static string GetContractType(Type messageType)
-    {
-        return $"{messageType.FullName}, {messageType.Assembly.GetName().Name}";
-    }
+    private sealed record EventWithoutContract : IEvent;
 }
