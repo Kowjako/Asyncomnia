@@ -1,5 +1,4 @@
-﻿using Asyncomnia.Messaging.RabbitMQ;
-using Microsoft.Extensions.Options;
+﻿using Microsoft.Extensions.Options;
 using RabbitMQ.Client;
 
 namespace Asyncomnia.Messaging.RabbitMQ.Infrastructure.Amqp.Connection;
@@ -38,20 +37,13 @@ internal sealed class RabbitMqConnectionProvider(IOptions<RabbitMqOptions> optio
                 return _connection;
             }
 
-            var factory = new ConnectionFactory
-            {
-                Uri = new Uri(_options.ConnectionString, UriKind.Absolute),
-                // RabbitMQ.Client recovers the connection and its channels.
-                AutomaticRecoveryEnabled = true,
-                // Topology (queues, bindings, consumers) is NOT recovered by the client:
-                // - consumers are restored by RabbitMqSubscriptionConsumer, so there is exactly one place doing it,
-                // - recovery would re-declare queues deleted by an administrator, which we never want.
-                // All Asyncomnia queues and exchanges are durable, so they survive a broker restart anyway.
-                TopologyRecoveryEnabled = false,
-                NetworkRecoveryInterval = TimeSpan.FromSeconds(5)
-            };
+            var factory = RabbitMqConnectionFactoryBuilder.Create(_options);
 
-            _connection = await factory.CreateConnectionAsync(token);
+            _connection = _options.ClusterHosts.Count == 0
+                ? await factory.CreateConnectionAsync(token)
+                : await factory.CreateConnectionAsync(
+                    RabbitMqConnectionFactoryBuilder.CreateClusterEndpoints(factory, _options.ClusterHosts), 
+                    token);
 
             return _connection;
         }

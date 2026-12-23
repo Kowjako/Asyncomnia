@@ -1,4 +1,6 @@
 using Asyncomnia.Messaging.RabbitMQ;
+using Moq;
+using RabbitMQ.Client;
 
 namespace Asyncomnia.Messaging.RabbitMQ.Tests.Configuration;
 
@@ -117,5 +119,84 @@ public sealed class RabbitMqBuilderTests
             builder.ConfigureConsumer("other-service", _ => { }));
 
         Assert.Contains("already been configured", exception.Message);
+    }
+
+    [Fact]
+    public void ApplyTo_WithoutConnectionName_UsesConsumerEndpointName()
+    {
+        var builder = new RabbitMqBuilder();
+        builder.ConfigureConsumer("billing-service");
+        var options = new RabbitMqOptions();
+
+        builder.ApplyTo(options);
+
+        Assert.Equal("billing-service", options.ConnectionName);
+    }
+
+    [Fact]
+    public void ApplyTo_WithConnectionName_UsesItInsteadOfConsumerEndpointName()
+    {
+        var builder = new RabbitMqBuilder { ConnectionName = "billing-api" };
+        builder.ConfigureConsumer("billing-service");
+        var options = new RabbitMqOptions();
+
+        builder.ApplyTo(options);
+
+        Assert.Equal("billing-api", options.ConnectionName);
+    }
+
+    [Fact]
+    public void ApplyTo_WithoutConnectionNameAndConsumer_LeavesConnectionNameEmpty()
+    {
+        var builder = new RabbitMqBuilder();
+        var options = new RabbitMqOptions();
+
+        builder.ApplyTo(options);
+
+        Assert.Null(options.ConnectionName);
+    }
+
+    [Fact]
+    public void ApplyTo_CopiesConnectionSettings()
+    {
+        var credentialsProvider = new Mock<ICredentialsProvider>().Object;
+        string[] clusterHosts = ["rabbit-1.example.com", "rabbit-2.example.com"];
+        var builder = new RabbitMqBuilder
+        {
+            CredentialsProvider = credentialsProvider,
+            Heartbeat = TimeSpan.FromSeconds(20),
+            ClusterHosts = clusterHosts
+        };
+        var options = new RabbitMqOptions();
+
+        builder.ApplyTo(options);
+
+        Assert.Same(credentialsProvider, options.CredentialsProvider);
+        Assert.Equal(TimeSpan.FromSeconds(20), options.Heartbeat);
+        Assert.Equal(clusterHosts, options.ClusterHosts);
+        Assert.Null(options.ConfigureTls);
+    }
+
+    [Fact]
+    public void ConfigureTls_WhenCalledMultipleTimes_AppliesConfigurationsInCallOrder()
+    {
+        var builder = new RabbitMqBuilder();
+        builder.ConfigureTls(tls => tls.Ssl.ServerName = "first.example.com");
+        builder.ConfigureTls(tls => tls.Ssl.ServerName = "second.example.com");
+        var options = new RabbitMqOptions();
+        var ssl = new SslOption();
+
+        builder.ApplyTo(options);
+        options.ConfigureTls!(new RabbitMqTlsBuilder(ssl));
+
+        Assert.Equal("second.example.com", ssl.ServerName);
+    }
+
+    [Fact]
+    public void ConfigureTls_WithNullConfiguration_Throws()
+    {
+        var builder = new RabbitMqBuilder();
+
+        Assert.Throws<ArgumentNullException>(() => builder.ConfigureTls(null!));
     }
 }

@@ -1,4 +1,5 @@
-﻿using Microsoft.Extensions.Options;
+﻿using Asyncomnia.Messaging.RabbitMQ.Infrastructure.Amqp.Connection;
+using Microsoft.Extensions.Options;
 
 namespace Asyncomnia.Messaging.RabbitMQ;
 
@@ -35,6 +36,26 @@ internal sealed class RabbitMqOptionsValidator : IValidateOptions<RabbitMqOption
         if (options.UnroutableQueueMaxLengthBytes <= 0)
         {
             return ValidateOptionsResult.Fail("RabbitMqOptions:UnroutableQueueMaxLengthBytes must be greater than 0");
+        }
+
+        if (options.Heartbeat < TimeSpan.Zero)
+        {
+            return ValidateOptionsResult.Fail("RabbitMqOptions:Heartbeat cannot be negative");
+        }
+
+        if (options.ClusterHosts.Any(host => Uri.CheckHostName(host) == UriHostNameType.Unknown))
+        {
+            return ValidateOptionsResult.Fail("RabbitMqOptions:ClusterHosts must contain only valid host names or IP addresses");
+        }
+
+        // Builds the factory without connecting, so invalid TLS / authentication combinations fail at startup
+        try
+        {
+            RabbitMqConnectionFactoryBuilder.Create(options);
+        }
+        catch (InvalidOperationException exception)
+        {
+            return ValidateOptionsResult.Fail(exception.Message);
         }
 
         return ValidateOptionsResult.Success;

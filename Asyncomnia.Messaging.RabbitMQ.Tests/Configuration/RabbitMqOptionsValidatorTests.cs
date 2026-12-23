@@ -1,4 +1,6 @@
 using Asyncomnia.Messaging.RabbitMQ;
+using Moq;
+using RabbitMQ.Client;
 
 namespace Asyncomnia.Messaging.RabbitMQ.Tests.Configuration;
 
@@ -124,6 +126,72 @@ public sealed class RabbitMqOptionsValidatorTests
         Assert.Contains(
             nameof(RabbitMqOptions.UnroutableQueueMaxLengthBytes),
             result.FailureMessage);
+    }
+
+    [Fact]
+    public void Validate_WhenHeartbeatIsNegative_ReturnsFailure()
+    {
+        var options = CreateValidOptions();
+        options.Heartbeat = TimeSpan.FromSeconds(-1);
+
+        var result = _validator.Validate(null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains(nameof(RabbitMqOptions.Heartbeat), result.FailureMessage);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("rabbit 1")]
+    [InlineData("rabbit-1.example.com:5672")]
+    public void Validate_WhenClusterHostIsInvalid_ReturnsFailure(string host)
+    {
+        var options = CreateValidOptions();
+        options.ClusterHosts = ["rabbit-1.example.com", host];
+
+        var result = _validator.Validate(null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains(nameof(RabbitMqOptions.ClusterHosts), result.FailureMessage);
+    }
+
+    [Fact]
+    public void Validate_WithValidClusterHosts_ReturnsSuccess()
+    {
+        var options = CreateValidOptions();
+        options.ClusterHosts = ["rabbit-1.example.com", "rabbit-2", "10.0.0.5"];
+
+        var result = _validator.Validate(null, options);
+
+        Assert.True(result.Succeeded);
+    }
+
+    [Fact]
+    public void Validate_WhenConnectionFactoryConfigurationIsInvalid_ReturnsBuilderMessage()
+    {
+        var options = CreateValidOptions();
+        options.CredentialsProvider = new Mock<ICredentialsProvider>().Object;
+
+        var result = _validator.Validate(null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains(nameof(RabbitMqOptions.CredentialsProvider), result.FailureMessage);
+    }
+
+    [Fact]
+    public void Validate_WithCertificateAuthenticationWithoutClientCertificate_ReturnsFailure()
+    {
+        var options = new RabbitMqOptions
+        {
+            ConnectionString = "amqps://rabbit.example.com/",
+            ConfigureTls = tls => tls.UseCertificateAuthentication()
+        };
+
+        var result = _validator.Validate(null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains("client certificate", result.FailureMessage);
     }
 
     private static RabbitMqOptions CreateValidOptions()
