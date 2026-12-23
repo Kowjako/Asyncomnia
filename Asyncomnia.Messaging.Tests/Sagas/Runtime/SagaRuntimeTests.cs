@@ -1,6 +1,7 @@
 using Asyncomnia.Messaging.Sagas.Runtime;
 using Asyncomnia.Messaging.Sagas;
 using Asyncomnia.Messaging.Tests.Sagas.TestDoubles;
+using Microsoft.Extensions.Logging;
 
 namespace Asyncomnia.Messaging.Tests.Sagas.Runtime;
 
@@ -403,6 +404,132 @@ public sealed class SagaRuntimeTests
         Assert.Empty(repository.UpdateCalls);
     }
 
+    [Fact]
+    public async Task HandleAsync_WhenInstanceDoesNotExistAndMessageDoesNotStartSaga_ThrowsWithoutInserting()
+    {
+        var correlationId = Guid.NewGuid();
+        var repository = new StubSagaRepository<TestSagaInstance>();
+        repository.EnqueueGetResult(null);
+        var runtime = CreateRuntime<FinalizingStateMachine>(repository);
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            runtime.HandleAsync(new SecondTestEvent(correlationId), CreateMetadata()));
+
+        Assert.Contains(correlationId.ToString(), exception.Message);
+        Assert.Contains(typeof(SecondTestEvent).FullName!, exception.Message);
+        Assert.Contains("does not start the saga", exception.Message);
+        Assert.Empty(repository.InsertCalls);
+        Assert.Empty(repository.UpdateCalls);
+    }
+
+    [Fact]
+    public async Task HandleAsync_WhenInstanceDoesNotExistAndCompositeStartsSaga_InsertsInstance()
+    {
+        var correlationId = Guid.NewGuid();
+        var repository = new StubSagaRepository<TestSagaInstance>();
+        repository.EnqueueGetResult(null);
+        var runtime = CreateRuntime<CompositeOnlyStateMachine>(repository);
+
+        await runtime.HandleAsync(new TestEvent(correlationId), CreateMetadata());
+
+        var insertCall = Assert.Single(repository.InsertCalls);
+        Assert.Equal(1u, insertCall.Instance.CompositeStatus.Mask);
+        Assert.Same(insertCall.Instance, Assert.Single(repository.UpdateCalls).Instance);
+    }
+
+    [Fact]
+    public async Task HandleAsync_WhenInstanceIsFinalizedAndMessageHasNoBehavior_IgnoresMessageWithoutUpdating()
+    {
+        var correlationId = Guid.NewGuid();
+        var instance = new TestSagaInstance
+        {
+            CorrelationId = correlationId,
+            CurrentState = State.Final.Name
+        };
+        var repository = new StubSagaRepository<TestSagaInstance>();
+        repository.EnqueueGetResult(instance);
+        var logger = new Asyncomnia.Messaging.Tests.TestDoubles.CapturingLogger<SagaRuntime<FinalizingStateMachine, TestSagaInstance>>();
+        var runtime = new SagaRuntime<FinalizingStateMachine, TestSagaInstance>(
+            repository,
+            new FinalizingStateMachine(),
+            new TestServiceProvider(),
+            logger);
+
+        await runtime.HandleAsync(new SecondTestEvent(correlationId), CreateMetadata());
+
+        Assert.Empty(instance.ExecutedActivities);
+        Assert.Equal(State.Final.Name, instance.CurrentState);
+        Assert.Empty(repository.InsertCalls);
+        Assert.Empty(repository.UpdateCalls);
+        var entry = Assert.Single(logger.Entries);
+        Assert.Equal(LogLevel.Information, entry.LogLevel);
+        Assert.Contains(correlationId.ToString(), entry.Message);
+        Assert.Contains(nameof(SecondTestEvent), entry.Message);
+    }
+
+    [Fact]
+    public async Task HandleAsync_WhenFinalStateDefinesBehavior_ExecutesItInsteadOfIgnoring()
+    {
+        var correlationId = Guid.NewGuid();
+        var instance = new TestSagaInstance
+        {
+            CorrelationId = correlationId,
+            CurrentState = State.Final.Name
+        };
+        var repository = new StubSagaRepository<TestSagaInstance>();
+        repository.EnqueueGetResult(instance);
+        var runtime = CreateRuntime<FinalStateBehaviorStateMachine>(repository);
+
+        await runtime.HandleAsync(new SecondTestEvent(correlationId), CreateMetadata());
+
+        Assert.Equal(["final"], instance.ExecutedActivities);
+        Assert.Same(instance, Assert.Single(repository.UpdateCalls).Instance);
+    }
+
+    [Fact]
+    public async Task HandleAsync_WhenInsertLosesRaceAndWinnerIsFinalized_IgnoresMessage()
+    {
+        var correlationId = Guid.NewGuid();
+        var winner = new TestSagaInstance
+        {
+            CorrelationId = correlationId,
+            CurrentState = State.Final.Name
+        };
+        var repository = new StubSagaRepository<TestSagaInstance>
+        {
+            InsertResult = false
+        };
+        repository.EnqueueGetResult(null);
+        repository.EnqueueGetResult(winner);
+        var runtime = CreateRuntime<FinalizingStateMachine>(repository);
+
+        await runtime.HandleAsync(new TestEvent(correlationId), CreateMetadata());
+
+        Assert.Single(repository.InsertCalls);
+        Assert.Empty(winner.ExecutedActivities);
+        Assert.Empty(repository.UpdateCalls);
+    }
+
+    [Fact]
+    public async Task HandleAsync_WhenIntermediateStateHasNoBehavior_StillThrows()
+    {
+        var correlationId = Guid.NewGuid();
+        var instance = new TestSagaInstance
+        {
+            CorrelationId = correlationId,
+            CurrentState = FinalizingStateMachine.ActiveStateName
+        };
+        var repository = new StubSagaRepository<TestSagaInstance>();
+        repository.EnqueueGetResult(instance);
+        var runtime = CreateRuntime<FinalizingStateMachine>(repository);
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            runtime.HandleAsync(new ThirdTestEvent(correlationId), CreateMetadata()));
+
+        Assert.Contains(FinalizingStateMachine.ActiveStateName, exception.Message);
+        Assert.Empty(repository.UpdateCalls);
+    }
+
     private static SagaRuntime<RuntimeStateMachine, TestSagaInstance> CreateRuntime(
         StubSagaRepository<TestSagaInstance> repository)
     {
@@ -458,6 +585,51 @@ public sealed class SagaRuntimeTests
         {
             Event<TestEvent>(configuration =>
                 configuration.CorrelateById(message => message.SagaId));
+        }
+    }
+
+    // TestEvent starts the saga, SecondTestEvent finalizes it, ThirdTestEvent has no behavior in any state
+    private sealed class FinalizingStateMachine : AsyncomniaStateMachine<TestSagaInstance>
+    {
+        public const string ActiveStateName = "Active";
+
+        public FinalizingStateMachine()
+        {
+            var active = State(ActiveStateName);
+            var started = Event<TestEvent>(configuration =>
+                configuration.CorrelateById(message => message.SagaId));
+            var completed = Event<SecondTestEvent>(configuration =>
+                configuration.CorrelateById(message => message.SagaId));
+            Event<ThirdTestEvent>(configuration =>
+                configuration.CorrelateById(message => message.SagaId));
+
+            Initially(
+                When(started)
+                    .Then(context => context.State.ExecutedActivities.Add("started"))
+                    .TransitionTo(active));
+
+            During(
+                active,
+                When(completed)
+                    .Then(context => context.State.ExecutedActivities.Add("completed"))
+                    .Finalize());
+        }
+    }
+
+    private sealed class FinalStateBehaviorStateMachine : AsyncomniaStateMachine<TestSagaInstance>
+    {
+        public FinalStateBehaviorStateMachine()
+        {
+            var started = Event<TestEvent>(configuration =>
+                configuration.CorrelateById(message => message.SagaId));
+            var late = Event<SecondTestEvent>(configuration =>
+                configuration.CorrelateById(message => message.SagaId));
+
+            Initially(When(started).Finalize());
+
+            During(
+                global::Asyncomnia.Messaging.Sagas.State.Final,
+                When(late).Then(context => context.State.ExecutedActivities.Add("final")));
         }
     }
 

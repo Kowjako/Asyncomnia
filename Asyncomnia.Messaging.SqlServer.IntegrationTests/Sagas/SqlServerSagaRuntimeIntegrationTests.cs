@@ -91,6 +91,45 @@ public sealed class SqlServerSagaRuntimeIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task HandleAsync_WhenMessageDoesNotStartMissingSaga_ThrowsWithoutCreatingSaga()
+    {
+        var sagaId = Guid.NewGuid();
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            DispatchAsync(
+                Guid.NewGuid(),
+                new CompleteIntegrationOrderSaga(sagaId, "too-early")));
+
+        Assert.Contains("does not start the saga", exception.Message);
+        Assert.Null(await LoadSagaAsync(sagaId));
+        Assert.Equal(0, await CountAsync("[asyncomnia].[Saga]"));
+        Assert.Equal(0, await CountAsync("[asyncomnia].[Inbox]"));
+    }
+
+    [Fact]
+    public async Task HandleAsync_WhenMessageArrivesAfterSagaIsFinalized_IgnoresItAndCommitsInbox()
+    {
+        var sagaId = Guid.NewGuid();
+
+        await DispatchAsync(
+            Guid.NewGuid(),
+            new StartIntegrationOrderSaga(sagaId, Guid.NewGuid(), "customer-late"));
+        await DispatchAsync(
+            Guid.NewGuid(),
+            new CompleteIntegrationOrderSaga(sagaId, "approved"));
+
+        await DispatchAsync(
+            Guid.NewGuid(),
+            new IncrementIntegrationSaga(sagaId));
+
+        var saga = Assert.IsType<IntegrationRuntimeSaga>(await LoadSagaAsync(sagaId));
+        Assert.Equal(State.Final.Name, saga.CurrentState);
+        Assert.Equal(0, saga.ProcessedCommands);
+        Assert.Equal(3, await CountAsync("[asyncomnia].[Inbox]"));
+        Assert.Equal(2, await CountAsync("[asyncomnia].[Outbox]"));
+    }
+
+    [Fact]
     public async Task HandleAsync_WhenInitialDeliveryIsDuplicated_ExecutesSagaOnce()
     {
         var messageId = Guid.NewGuid();
