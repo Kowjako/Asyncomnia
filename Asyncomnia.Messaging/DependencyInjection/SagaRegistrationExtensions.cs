@@ -1,4 +1,5 @@
-﻿using Asyncomnia.Messaging.Dispatching;
+﻿using Asyncomnia.Messaging.Contracts;
+using Asyncomnia.Messaging.Dispatching;
 using Asyncomnia.Messaging.Handlers;
 using Asyncomnia.Messaging.Retention;
 using Asyncomnia.Messaging.Sagas;
@@ -37,23 +38,11 @@ public static class SagaRegistrationExtensions
         }
 
         var stateMachine = new TStateMachine();
-        var messageTypes = stateMachine.MessageTypes;
 
-        var conflictingMessageType = messageTypes.FirstOrDefault(t =>
-            typeof(ICommand).IsAssignableFrom(t) && typeof(IEvent).IsAssignableFrom(t));
-
-        if (conflictingMessageType is not null)
-        {
-            throw new InvalidOperationException($"Saga state machine '{typeof(TStateMachine).FullName}' registers message type '{conflictingMessageType.FullName}' as both an event and a command. A saga message must implement exactly one of these interfaces.");
-        }
-
-        var unsupportedMessageType = messageTypes.FirstOrDefault(t =>
-            !typeof(ICommand).IsAssignableFrom(t) && !typeof(IEvent).IsAssignableFrom(t));
-
-        if (unsupportedMessageType is not null)
-        {
-            throw new InvalidOperationException($"Saga state machine '{typeof(TStateMachine).FullName}' registers message type '{unsupportedMessageType.FullName}', which implements neither IEvent nor ICommand.");
-        }
+        // Created before any registration, so an invalid saga message leaves the service collection unchanged
+        var descriptors = stateMachine.MessageTypes
+            .Select(messageType => CreateDispatchDescriptor<TStateMachine>(messageType))
+            .ToArray();
 
         // StateMachine should be singletone
         builder.Services.AddSingleton(stateMachine);
@@ -63,7 +52,7 @@ public static class SagaRegistrationExtensions
         builder.Services.AddScoped<SagaRuntime<TStateMachine, TSagaInstance>>();
 
         // Register SagaCommand/EventHandler for each type of command that saga is listening
-        RegisterSagaHandlers<TStateMachine, TSagaInstance>(builder.Services, messageTypes);
+        RegisterSagaHandlers<TStateMachine, TSagaInstance>(builder.Services, descriptors);
 
         builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<SagaOptions>, SagaOptionsValidator>());
         builder.Services.AddOptions<SagaOptions>().ValidateOnStart();
@@ -85,11 +74,11 @@ public static class SagaRegistrationExtensions
         return builder;
     }
 
-    private static void RegisterSagaHandlers<TStateMachine, TSagaInstance>(IServiceCollection services, IReadOnlyList<Type> supportedSagaMessageTypes)
+    private static void RegisterSagaHandlers<TStateMachine, TSagaInstance>(IServiceCollection services, IReadOnlyList<MessageDispatchDescriptor> descriptors)
     {
-        foreach (var messageType in supportedSagaMessageTypes)
+        foreach (var descriptor in descriptors)
         {
-            var isEvent = typeof(IEvent).IsAssignableFrom(messageType);
+            var isEvent = descriptor.Contract.Kind == MessageKind.Event;
 
             var handlerContractDefinition = isEvent
                 ? typeof(IEventHandler<>)
@@ -99,11 +88,27 @@ public static class SagaRegistrationExtensions
                 ? typeof(SagaEventHandler<,,>)
                 : typeof(SagaCommandHandler<,,>);
 
-            var handlerContract = handlerContractDefinition.MakeGenericType(messageType);
-            var sagaHandler = sagaHandlerDefinition.MakeGenericType(typeof(TStateMachine), typeof(TSagaInstance), messageType);
+            var handlerContract = handlerContractDefinition.MakeGenericType(descriptor.MessageType);
+            var sagaHandler = sagaHandlerDefinition.MakeGenericType(typeof(TStateMachine), typeof(TSagaInstance), descriptor.MessageType);
 
             services.TryAddEnumerable(ServiceDescriptor.Scoped(handlerContract, sagaHandler));
-            services.TryAddMessageDispatchDescriptor(MessageDispatchDescriptorFactory.Create(messageType));
+            services.TryAddMessageDispatchDescriptor(descriptor);
+        }
+    }
+
+    // Message rules (exactly one of IEvent/ICommand, [MessageContract]) are owned by the contract resolver;
+    // here they only get the saga context, so the error points to the state machine that registers the message
+    private static MessageDispatchDescriptor CreateDispatchDescriptor<TStateMachine>(Type messageType)
+    {
+        try
+        {
+            return MessageDispatchDescriptorFactory.Create(messageType);
+        }
+        catch (InvalidOperationException exception)
+        {
+            throw new InvalidOperationException(
+                $"Saga state machine '{typeof(TStateMachine).FullName}' cannot register message type '{messageType.FullName}': {exception.Message}",
+                exception);
         }
     }
 

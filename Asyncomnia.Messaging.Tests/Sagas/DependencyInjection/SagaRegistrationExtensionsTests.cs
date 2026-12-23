@@ -292,7 +292,7 @@ public sealed class SagaRegistrationExtensionsTests
 
         Assert.Contains(typeof(ConflictingMessageStateMachine).FullName!, exception.Message);
         Assert.Contains(typeof(ConflictingMessage).FullName!, exception.Message);
-        Assert.Contains("both an event and a command", exception.Message);
+        Assert.Contains("exactly one of IEvent or ICommand", exception.Message);
         Assert.Empty(services);
     }
 
@@ -307,7 +307,23 @@ public sealed class SagaRegistrationExtensionsTests
 
         Assert.Contains(typeof(UnsupportedMessageStateMachine).FullName!, exception.Message);
         Assert.Contains(typeof(UnsupportedMessage).FullName!, exception.Message);
-        Assert.Contains("neither IEvent nor ICommand", exception.Message);
+        Assert.Contains("exactly one of IEvent or ICommand", exception.Message);
+        Assert.Empty(services);
+    }
+
+    [Fact]
+    public void RegisterAsyncomniaSaga_WhenMessageHasNoContract_ThrowsWithoutChangingServices()
+    {
+        var services = new ServiceCollection();
+        var builder = new AsyncomniaMessagingBuilder(services);
+
+        var exception = Assert.Throws<InvalidOperationException>(() =>
+            builder.RegisterAsyncomniaSaga<MessageWithoutContractStateMachine, TestSagaInstance>(SagaName));
+
+        Assert.Contains(typeof(MessageWithoutContractStateMachine).FullName!, exception.Message);
+        Assert.Contains(typeof(MessageWithoutContract).FullName!, exception.Message);
+        Assert.Contains(nameof(MessageContractAttribute), exception.Message);
+        Assert.IsType<InvalidOperationException>(exception.InnerException);
         Assert.Empty(services);
     }
 
@@ -370,6 +386,7 @@ public sealed class SagaRegistrationExtensionsTests
         }
     }
 
+    [MessageContract("sagas", "conflicting")]
     private sealed record ConflictingMessage(Guid SagaId) : IEvent, ICommand;
 
     private sealed class ConflictingMessageStateMachine : AsyncomniaStateMachine<TestSagaInstance>
@@ -381,6 +398,7 @@ public sealed class SagaRegistrationExtensionsTests
         }
     }
 
+    [MessageContract("sagas", "unsupported")]
     private sealed record UnsupportedMessage(Guid SagaId) : IMessage;
 
     private sealed class UnsupportedMessageStateMachine : AsyncomniaStateMachine<TestSagaInstance>
@@ -388,6 +406,17 @@ public sealed class SagaRegistrationExtensionsTests
         public UnsupportedMessageStateMachine()
         {
             Event<UnsupportedMessage>(configuration =>
+                configuration.CorrelateById(message => message.SagaId));
+        }
+    }
+
+    private sealed record MessageWithoutContract(Guid SagaId) : IEvent;
+
+    private sealed class MessageWithoutContractStateMachine : AsyncomniaStateMachine<TestSagaInstance>
+    {
+        public MessageWithoutContractStateMachine()
+        {
+            Event<MessageWithoutContract>(configuration =>
                 configuration.CorrelateById(message => message.SagaId));
         }
     }
