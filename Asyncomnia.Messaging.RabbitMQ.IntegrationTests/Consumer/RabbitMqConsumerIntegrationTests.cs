@@ -467,6 +467,33 @@ public sealed class RabbitMqConsumerIntegrationTests
 
             Assert.Equal((uint)1, deadLetterStats.MessageCount);
             Assert.Equal((uint)0, deadLetterStats.ConsumerCount);
+
+            await using var connection = await CreateConnectionAsync(ct);
+            await using var channel = await connection.CreateChannelAsync(
+                cancellationToken: ct);
+            var deadLettered = await channel.BasicGetAsync(
+                deadLetterQueueName,
+                autoAck: true,
+                cancellationToken: ct);
+
+            Assert.NotNull(deadLettered);
+            var headers = deadLettered!.BasicProperties.Headers;
+            Assert.NotNull(headers);
+            Assert.Equal(
+                "processing-failed",
+                ReadHeader(headers!, "x-asyncomnia-dead-letter-reason"));
+            Assert.Equal(
+                typeof(InvalidOperationException).FullName,
+                ReadHeader(headers!, "x-asyncomnia-exception-type"));
+            Assert.Equal(
+                "Handler failed for integration test",
+                ReadHeader(headers!, "x-asyncomnia-exception-message"));
+            Assert.Contains(
+                "Handler failed for integration test",
+                ReadHeader(headers!, "x-asyncomnia-exception-stacktrace"));
+            Assert.True(DateTimeOffset.TryParse(
+                ReadHeader(headers!, "x-asyncomnia-failed-at"),
+                out _));
         }
         finally
         {
@@ -628,7 +655,7 @@ public sealed class RabbitMqConsumerIntegrationTests
     }
 
     [Fact]
-    public async Task UnknownContract_IsMovedToUnhandledQueueAndAcknowledged()
+    public async Task UnknownContract_IsDeadLetteredWithReasonAndAcknowledged()
     {
         var endpointName = CreateEndpointName();
         var probe = new MessageProbe<ClientCreatedEvent>();
@@ -644,7 +671,6 @@ public sealed class RabbitMqConsumerIntegrationTests
         var ct = cancellationTokenSource.Token;
         var sourceQueueName =
             $"events/clients/subscription/{endpointName}";
-        var unhandledQueueName = $"unhandled/{sourceQueueName}";
         var deadLetterQueueName = $"deadletter/{sourceQueueName}";
         var body = Encoding.UTF8.GetBytes(
             "{\"clientId\":\"removed-contract\"}");
@@ -682,22 +708,18 @@ public sealed class RabbitMqConsumerIntegrationTests
                 body: body,
                 cancellationToken: ct);
 
-            var unhandledStats = await WaitForQueueStatsAsync(
-                unhandledQueueName,
+            var deadLetterStats = await WaitForQueueStatsAsync(
+                deadLetterQueueName,
                 stats => stats.MessageCount == 1,
                 ct);
             var sourceStats = await GetQueueStatsAsync(sourceQueueName, ct);
-            var deadLetterStats = await GetQueueStatsAsync(
-                deadLetterQueueName,
-                ct);
             var moved = await channel.BasicGetAsync(
-                unhandledQueueName,
+                deadLetterQueueName,
                 autoAck: true,
                 cancellationToken: ct);
 
-            Assert.Equal((uint)1, unhandledStats.MessageCount);
+            Assert.Equal((uint)1, deadLetterStats.MessageCount);
             Assert.Equal((uint)0, sourceStats.MessageCount);
-            Assert.Equal((uint)0, deadLetterStats.MessageCount);
             Assert.NotNull(moved);
             Assert.Equal(properties.Type, moved!.BasicProperties.Type);
             Assert.Equal(properties.MessageId, moved.BasicProperties.MessageId);
@@ -707,22 +729,9 @@ public sealed class RabbitMqConsumerIntegrationTests
                 "unknown-contract",
                 ReadHeader(
                     moved.BasicProperties.Headers!,
-                    "x-asyncomnia-unhandled-reason"));
-            Assert.Equal(
-                sourceQueueName,
-                ReadHeader(
-                    moved.BasicProperties.Headers,
-                    "x-asyncomnia-source-queue"));
-            Assert.Equal(
-                "events/clients",
-                ReadHeader(
-                    moved.BasicProperties.Headers,
-                    "x-asyncomnia-source-exchange"));
-            Assert.Equal(
-                "client-deleted",
-                ReadHeader(
-                    moved.BasicProperties.Headers,
-                    "x-asyncomnia-source-routing-key"));
+                    "x-asyncomnia-dead-letter-reason"));
+            Assert.False(moved.BasicProperties.Headers!.ContainsKey(
+                "x-asyncomnia-exception-type"));
         }
         finally
         {

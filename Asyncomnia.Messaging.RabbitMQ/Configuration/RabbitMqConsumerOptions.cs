@@ -24,8 +24,10 @@ internal sealed class RabbitMqConsumerOptions
     public ushort DefaultDispatcherConcurrency { get; set; } = 1;
 
     /// <summary>
-    /// Determines whether failed messages should be published to an
-    /// Asyncomnia dead-letter queue. Enabled by default.
+    /// Determines whether messages that cannot be processed (handler failure after retries,
+    /// invalid payload or metadata, missing or unknown contract, message type not handled
+    /// by the subscription) are published to an Asyncomnia dead-letter queue with the failure
+    /// reason in headers. When disabled, such messages are rejected without requeue. Enabled by default.
     /// </summary>
     public bool DeadLetteringEnabled { get; set; } = true;
 

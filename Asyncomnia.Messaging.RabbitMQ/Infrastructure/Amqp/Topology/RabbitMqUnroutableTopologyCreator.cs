@@ -1,5 +1,4 @@
-﻿using Asyncomnia.Messaging.RabbitMQ;
-using Asyncomnia.Messaging.RabbitMQ.Infrastructure.Amqp.Channels;
+﻿using Asyncomnia.Messaging.RabbitMQ.Infrastructure.Amqp.Channels;
 using Asyncomnia.Messaging.RabbitMQ.Infrastructure.Amqp.Topology.Arguments;
 using Microsoft.Extensions.Options;
 using RabbitMQ.Client;

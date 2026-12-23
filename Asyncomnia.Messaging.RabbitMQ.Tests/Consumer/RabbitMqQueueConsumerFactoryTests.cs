@@ -5,7 +5,6 @@ using Asyncomnia.Messaging.RabbitMQ;
 using Asyncomnia.Messaging.RabbitMQ.Consumer;
 using Asyncomnia.Messaging.RabbitMQ.Consumer.DeadLettering;
 using Asyncomnia.Messaging.RabbitMQ.Consumer.Retry;
-using Asyncomnia.Messaging.RabbitMQ.Consumer.Unhandled;
 using Asyncomnia.Messaging.RabbitMQ.Infrastructure.Amqp.Channels;
 using Asyncomnia.Messaging.RabbitMQ.Infrastructure.Amqp.Connection;
 using Asyncomnia.Messaging.RabbitMQ.Infrastructure.Amqp.Publishing;
@@ -220,17 +219,12 @@ public sealed class RabbitMqQueueConsumerFactoryTests
             delayedRetryPublisher.Object,
             Options.Create(new RabbitMqConsumerOptions()),
             NullLogger<RabbitMqConsumeErrorStrategy>.Instance);
-        var unhandledStrategy = new RabbitMqUnhandledMessageStrategy(
-            NullLogger<RabbitMqUnhandledMessageStrategy>.Instance,
-            new RabbitMqUnhandledRouteResolver(),
-            new Mock<IRabbitMqPublisher>(MockBehavior.Strict).Object);
         var messageConsumer = new RabbitMqMessageConsumer(
             provider.GetRequiredService<IServiceScopeFactory>(),
             new MessageJsonSerializer(),
             new InMemoryRetryExecutor(Options.Create(new InMemoryRetryOptions()), TimeProvider.System),
             new MessageDispatchCatalog([]),
-            errorStrategy,
-            unhandledStrategy);
+            errorStrategy);
 
         // Loose: the supervisor only subscribes to RecoverySucceededAsync and checks IsOpen
         var connection = new Mock<IConnection>();

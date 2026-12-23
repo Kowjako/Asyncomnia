@@ -3,7 +3,6 @@ using Asyncomnia.Messaging.Dispatching;
 using Asyncomnia.Messaging.Inbound;
 using Asyncomnia.Messaging.Internal.Serialization;
 using Asyncomnia.Messaging.RabbitMQ.Consumer.DeadLettering;
-using Asyncomnia.Messaging.RabbitMQ.Consumer.Unhandled;
 using Asyncomnia.Messaging.RabbitMQ.Infrastructure.Amqp.Serialization;
 using Asyncomnia.Messaging.Retry;
 using Microsoft.Extensions.DependencyInjection;
@@ -17,8 +16,7 @@ internal sealed class RabbitMqMessageConsumer(
     MessageJsonSerializer messageSerializer,
     IInMemoryRetryExecutor retryExecutor,
     IMessageDispatchCatalog dispatchCatalog,
-    RabbitMqConsumeErrorStrategy errorStrategy,
-    RabbitMqUnhandledMessageStrategy unhandledStrategy) 
+    RabbitMqConsumeErrorStrategy errorStrategy) 
 {
     private readonly IServiceScopeFactory _scopeFactory = scopeFactory
         ?? throw new ArgumentNullException(nameof(scopeFactory));
@@ -31,9 +29,6 @@ internal sealed class RabbitMqMessageConsumer(
 
     private readonly RabbitMqConsumeErrorStrategy _errorStrategy = errorStrategy
         ?? throw new ArgumentNullException(nameof(errorStrategy));
-
-    private readonly RabbitMqUnhandledMessageStrategy _unhandledStrategy = unhandledStrategy
-       ?? throw new ArgumentNullException(nameof(unhandledStrategy));
 
     private readonly IInMemoryRetryExecutor _retryExecutor = retryExecutor
         ?? throw new ArgumentNullException(nameof(retryExecutor));
@@ -95,25 +90,28 @@ internal sealed class RabbitMqMessageConsumer(
 
         if (string.IsNullOrWhiteSpace(contractType))
         {
-            return await _unhandledStrategy.HandleAsync(
+            return await _errorStrategy.DeadLetterAsync(
                 consumeContext,
-                UnhandledMessageReason.MissingContractType,
+                DeadLetterReason.MissingContractType,
+                exception: null,
                 token);
         }
 
         if (!_dispatchCatalog.TryGet(contractType, out var descriptor) || descriptor is null)
         {
-            return await _unhandledStrategy.HandleAsync(
+            return await _errorStrategy.DeadLetterAsync(
                 consumeContext,
-                UnhandledMessageReason.UnknownContract,
+                DeadLetterReason.UnknownContract,
+                exception: null,
                 token);
         }
 
         if (!subscription.Bindings.ContainsKey(descriptor.MessageType))
         {
-            return await _unhandledStrategy.HandleAsync(
+            return await _errorStrategy.DeadLetterAsync(
                 consumeContext,
-                UnhandledMessageReason.NotConfiguredForSubscription,
+                DeadLetterReason.NotConfiguredForSubscription,
+                exception: null,
                 token);
         }
 
@@ -129,7 +127,7 @@ internal sealed class RabbitMqMessageConsumer(
         catch (Exception exception)
         {
             // Invalid metadata or payload will never become valid, so it bypasses all retries
-            return await _unhandledStrategy.HandleAsync(consumeContext, UnhandledMessageReason.InvalidMessage, token, exception);
+            return await _errorStrategy.DeadLetterAsync(consumeContext, DeadLetterReason.InvalidMessage, exception, token);
         }
 
         // Each in-memory retry attempt runs in its own DI scope, so it gets a fresh DbContext,

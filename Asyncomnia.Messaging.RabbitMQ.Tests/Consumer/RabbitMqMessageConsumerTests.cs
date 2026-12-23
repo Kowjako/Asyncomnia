@@ -7,7 +7,6 @@ using Asyncomnia.Messaging.RabbitMQ;
 using Asyncomnia.Messaging.RabbitMQ.Consumer;
 using Asyncomnia.Messaging.RabbitMQ.Consumer.DeadLettering;
 using Asyncomnia.Messaging.RabbitMQ.Consumer.Retry;
-using Asyncomnia.Messaging.RabbitMQ.Consumer.Unhandled;
 using Asyncomnia.Messaging.RabbitMQ.Infrastructure.Amqp.Publishing;
 using Asyncomnia.Messaging.RabbitMQ.Infrastructure.Amqp.Serialization;
 using Asyncomnia.Messaging.RabbitMQ.Tests.TestDoubles;
@@ -185,7 +184,7 @@ public sealed class RabbitMqMessageConsumerTests
     [InlineData("malformed-json")]
     [InlineData("null-json")]
     [InlineData("empty-body")]
-    public async Task ConsumeAsync_WithInvalidMessage_MovesMessageToUnhandledWithoutRetriesAndAcknowledges(string invalidPart)
+    public async Task ConsumeAsync_WithInvalidMessage_DeadLettersWithoutRetriesAndAcknowledges(string invalidPart)
     {
         var createdPipelines = 0;
         await using var provider = CreateProvider(_ =>
@@ -194,28 +193,16 @@ public sealed class RabbitMqMessageConsumerTests
             return new DisposableInboundMessagePipeline();
         });
         var errorDependencies = CreateErrorStrategy(deadLetteringEnabled: true);
-        var unhandledDependencies = CreateUnhandledStrategy();
-        BasicProperties? publishedProperties = null;
-        unhandledDependencies.Publisher
+        errorDependencies.DeadLetterPublisher
             .Setup(x => x.PublishAsync(
-                "asyncomnia/unhandled",
-                "unhandled/events/clients/subscription/test-service",
-                true,
-                It.IsAny<BasicProperties>(),
-                It.IsAny<ReadOnlyMemory<byte>>(),
+                It.Is<RabbitMqConsumeContext>(context => context.QueueName == "events/clients/subscription/test-service"),
+                DeadLetterReason.InvalidMessage,
+                It.IsNotNull<Exception>(),
                 CancellationToken.None))
-            .Callback<string, string, bool, BasicProperties,
-                ReadOnlyMemory<byte>, CancellationToken>(
-                (_, _, _, properties, _, _) =>
-                    publishedProperties = properties)
             .Returns(Task.CompletedTask);
         var retryOptions = new InMemoryRetryOptions();
         retryOptions.Immediately(3);
-        var consumer = CreateConsumer(
-            provider,
-            errorDependencies.Strategy,
-            unhandledDependencies.Strategy,
-            retryOptions);
+        var consumer = CreateConsumer(provider, errorDependencies.Strategy, retryOptions: retryOptions);
         var channel = new Mock<IChannel>(MockBehavior.Strict);
         channel
             .Setup(x => x.BasicAckAsync(1, false, CancellationToken.None))
@@ -251,18 +238,13 @@ public sealed class RabbitMqMessageConsumerTests
             CancellationToken.None);
 
         Assert.Equal(0, createdPipelines);
-        Assert.NotNull(publishedProperties);
-        Assert.Equal(
-            UnhandledMessageReason.InvalidMessage,
-            publishedProperties!.Headers![
-                "x-asyncomnia-unhandled-reason"]);
-        errorDependencies.VerifyNoCalls();
-        unhandledDependencies.Publisher.VerifyAll();
+        errorDependencies.DeadLetterPublisher.VerifyAll();
+        errorDependencies.DelayedRetryPublisher.VerifyNoOtherCalls();
         channel.VerifyAll();
     }
 
     [Fact]
-    public async Task ConsumeAsync_WhenMessageTypeIsNotConfiguredForSubscription_MovesMessageToUnhandledAndAcknowledges()
+    public async Task ConsumeAsync_WhenMessageTypeIsNotConfiguredForSubscription_DeadLettersAndAcknowledges()
     {
         var createdPipelines = 0;
         await using var provider = CreateProvider(_ =>
@@ -270,56 +252,34 @@ public sealed class RabbitMqMessageConsumerTests
             createdPipelines++;
             return new DisposableInboundMessagePipeline();
         });
-        var errorDependencies = CreateErrorStrategy(
-            deadLetteringEnabled: true);
-        var unhandledDependencies = CreateUnhandledStrategy();
-        BasicProperties? publishedProperties = null;
-        unhandledDependencies.Publisher
+        var errorDependencies = CreateErrorStrategy(deadLetteringEnabled: true);
+        errorDependencies.DeadLetterPublisher
             .Setup(x => x.PublishAsync(
-                "asyncomnia/unhandled",
-                "unhandled/events/clients/subscription/test-service",
-                true,
-                It.IsAny<BasicProperties>(),
-                It.IsAny<ReadOnlyMemory<byte>>(),
+                It.IsAny<RabbitMqConsumeContext>(),
+                DeadLetterReason.NotConfiguredForSubscription,
+                null,
                 CancellationToken.None))
-            .Callback<string, string, bool, BasicProperties,
-                ReadOnlyMemory<byte>, CancellationToken>(
-                (_, _, _, properties, _, _) =>
-                    publishedProperties = properties)
             .Returns(Task.CompletedTask);
-        var consumer = CreateConsumer(
-            provider,
-            errorDependencies.Strategy,
-            unhandledDependencies.Strategy);
+        var consumer = CreateConsumer(provider, errorDependencies.Strategy);
         var channel = new Mock<IChannel>(MockBehavior.Strict);
         channel
-            .Setup(x => x.BasicAckAsync(
-                1,
-                false,
-                CancellationToken.None))
+            .Setup(x => x.BasicAckAsync(1, false, CancellationToken.None))
             .Returns(ValueTask.CompletedTask);
-        var subscription = CreateSubscription(
-            typeof(ClientContractSignedEvent));
 
         await consumer.ConsumeAsync(
             channel.Object,
-            subscription,
+            CreateSubscription(typeof(ClientContractSignedEvent)),
             CreateDelivery(new ClientCreatedEvent("Acme")),
             CancellationToken.None);
 
         Assert.Equal(0, createdPipelines);
-        Assert.NotNull(publishedProperties);
-        Assert.Equal(
-            UnhandledMessageReason.NotConfiguredForSubscription,
-            publishedProperties!.Headers![
-                "x-asyncomnia-unhandled-reason"]);
-        errorDependencies.VerifyNoCalls();
-        unhandledDependencies.Publisher.VerifyAll();
+        errorDependencies.DeadLetterPublisher.VerifyAll();
+        errorDependencies.DelayedRetryPublisher.VerifyNoOtherCalls();
         channel.VerifyAll();
     }
 
     [Fact]
-    public async Task ConsumeAsync_WhenContractIsUnknown_MovesMessageToUnhandledAndAcknowledges()
+    public async Task ConsumeAsync_WhenContractIsUnknown_DeadLettersAndAcknowledges()
     {
         var createdPipelines = 0;
         await using var provider = CreateProvider(_ =>
@@ -327,67 +287,34 @@ public sealed class RabbitMqMessageConsumerTests
             createdPipelines++;
             return new DisposableInboundMessagePipeline();
         });
-        var errorDependencies = CreateErrorStrategy(
-            deadLetteringEnabled: true);
-        var unhandledDependencies = CreateUnhandledStrategy();
-        BasicProperties? publishedProperties = null;
-        unhandledDependencies.Publisher
+        var errorDependencies = CreateErrorStrategy(deadLetteringEnabled: true);
+        errorDependencies.DeadLetterPublisher
             .Setup(x => x.PublishAsync(
-                "asyncomnia/unhandled",
-                "unhandled/events/clients/subscription/test-service",
-                true,
-                It.IsAny<BasicProperties>(),
-                It.IsAny<ReadOnlyMemory<byte>>(),
+                It.Is<RabbitMqConsumeContext>(context => context.Properties.Type == "events/clients/client-deleted"),
+                DeadLetterReason.UnknownContract,
+                null,
                 CancellationToken.None))
-            .Callback<string, string, bool, BasicProperties,
-                ReadOnlyMemory<byte>, CancellationToken>(
-                (_, _, _, properties, _, _) =>
-                    publishedProperties = properties)
             .Returns(Task.CompletedTask);
-        var consumer = CreateConsumer(
-            provider,
-            errorDependencies.Strategy,
-            unhandledDependencies.Strategy);
+        var consumer = CreateConsumer(provider, errorDependencies.Strategy);
         var channel = new Mock<IChannel>(MockBehavior.Strict);
         channel
-            .Setup(x => x.BasicAckAsync(
-                1,
-                false,
-                CancellationToken.None))
+            .Setup(x => x.BasicAckAsync(1, false, CancellationToken.None))
             .Returns(ValueTask.CompletedTask);
-        var originalProperties =
-            RabbitMqMessagePropertiesMapper.MapToBrokerProperties(
-                "events/clients/client-created",
-                new MessageMetadata(
-                    Guid.NewGuid(),
-                    DateTimeOffset.UtcNow));
-        var properties = new BasicProperties(originalProperties)
-        {
-            Type = "events/clients/client-deleted"
-        };
 
         await consumer.ConsumeAsync(
             channel.Object,
             CreateSubscription(),
-            CreateDelivery(new ClientCreatedEvent("Acme"), properties),
+            CreateDelivery(new ClientCreatedEvent("Acme"), CreatePropertiesWithType("events/clients/client-deleted")),
             CancellationToken.None);
 
         Assert.Equal(0, createdPipelines);
-        Assert.NotNull(publishedProperties);
-        Assert.Equal(
-            properties.Type,
-            publishedProperties!.Type);
-        Assert.Equal(
-            UnhandledMessageReason.UnknownContract,
-            publishedProperties.Headers![
-                "x-asyncomnia-unhandled-reason"]);
-        errorDependencies.VerifyNoCalls();
-        unhandledDependencies.Publisher.VerifyAll();
+        errorDependencies.DeadLetterPublisher.VerifyAll();
+        errorDependencies.DelayedRetryPublisher.VerifyNoOtherCalls();
         channel.VerifyAll();
     }
 
     [Fact]
-    public async Task ConsumeAsync_WhenContractTypeIsMissing_MovesMessageToUnhandledAndAcknowledges()
+    public async Task ConsumeAsync_WhenContractTypeIsMissing_DeadLettersAndAcknowledges()
     {
         var createdPipelines = 0;
         await using var provider = CreateProvider(_ =>
@@ -395,64 +322,34 @@ public sealed class RabbitMqMessageConsumerTests
             createdPipelines++;
             return new DisposableInboundMessagePipeline();
         });
-        var errorDependencies = CreateErrorStrategy(
-            deadLetteringEnabled: true);
-        var unhandledDependencies = CreateUnhandledStrategy();
-        BasicProperties? publishedProperties = null;
-        unhandledDependencies.Publisher
+        var errorDependencies = CreateErrorStrategy(deadLetteringEnabled: true);
+        errorDependencies.DeadLetterPublisher
             .Setup(x => x.PublishAsync(
-                It.IsAny<string>(),
-                It.IsAny<string>(),
-                true,
-                It.IsAny<BasicProperties>(),
-                It.IsAny<ReadOnlyMemory<byte>>(),
+                It.IsAny<RabbitMqConsumeContext>(),
+                DeadLetterReason.MissingContractType,
+                null,
                 CancellationToken.None))
-            .Callback<string, string, bool, BasicProperties,
-                ReadOnlyMemory<byte>, CancellationToken>(
-                (_, _, _, properties, _, _) =>
-                    publishedProperties = properties)
             .Returns(Task.CompletedTask);
-        var consumer = CreateConsumer(
-            provider,
-            errorDependencies.Strategy,
-            unhandledDependencies.Strategy);
+        var consumer = CreateConsumer(provider, errorDependencies.Strategy);
         var channel = new Mock<IChannel>(MockBehavior.Strict);
         channel
-            .Setup(x => x.BasicAckAsync(
-                1,
-                false,
-                CancellationToken.None))
+            .Setup(x => x.BasicAckAsync(1, false, CancellationToken.None))
             .Returns(ValueTask.CompletedTask);
-        var originalProperties =
-            RabbitMqMessagePropertiesMapper.MapToBrokerProperties(
-                "events/clients/client-created",
-                new MessageMetadata(
-                    Guid.NewGuid(),
-                    DateTimeOffset.UtcNow));
-        var properties = new BasicProperties(originalProperties)
-        {
-            Type = null
-        };
 
         await consumer.ConsumeAsync(
             channel.Object,
             CreateSubscription(),
-            CreateDelivery(new ClientCreatedEvent("Acme"), properties),
+            CreateDelivery(new ClientCreatedEvent("Acme"), CreatePropertiesWithType(null)),
             CancellationToken.None);
 
         Assert.Equal(0, createdPipelines);
-        Assert.NotNull(publishedProperties);
-        Assert.Equal(
-            UnhandledMessageReason.MissingContractType,
-            publishedProperties!.Headers![
-                "x-asyncomnia-unhandled-reason"]);
-        errorDependencies.VerifyNoCalls();
-        unhandledDependencies.Publisher.VerifyAll();
+        errorDependencies.DeadLetterPublisher.VerifyAll();
+        errorDependencies.DelayedRetryPublisher.VerifyNoOtherCalls();
         channel.VerifyAll();
     }
 
     [Fact]
-    public async Task ConsumeAsync_WhenUnhandledPublishFails_NacksWithRequeueWithoutErrorStrategy()
+    public async Task ConsumeAsync_WhenContractIsUnknownAndDeadLetteringIsDisabled_NacksWithoutRequeue()
     {
         var createdPipelines = 0;
         await using var provider = CreateProvider(_ =>
@@ -460,50 +357,56 @@ public sealed class RabbitMqMessageConsumerTests
             createdPipelines++;
             return new DisposableInboundMessagePipeline();
         });
-        var errorDependencies = CreateErrorStrategy(
-            deadLetteringEnabled: true);
-        var unhandledDependencies = CreateUnhandledStrategy();
-        unhandledDependencies.Publisher
+        var errorDependencies = CreateErrorStrategy(deadLetteringEnabled: false);
+        var consumer = CreateConsumer(provider, errorDependencies.Strategy);
+        var channel = new Mock<IChannel>(MockBehavior.Strict);
+        channel
+            .Setup(x => x.BasicNackAsync(1, false, false, CancellationToken.None))
+            .Returns(ValueTask.CompletedTask);
+
+        await consumer.ConsumeAsync(
+            channel.Object,
+            CreateSubscription(),
+            CreateDelivery(new ClientCreatedEvent("Acme"), CreatePropertiesWithType("events/clients/client-deleted")),
+            CancellationToken.None);
+
+        Assert.Equal(0, createdPipelines);
+        errorDependencies.VerifyNoCalls();
+        channel.VerifyAll();
+    }
+
+    [Fact]
+    public async Task ConsumeAsync_WhenDeadLetterPublishFailsForUnknownContract_NacksWithRequeueWithoutBrokerRetry()
+    {
+        var createdPipelines = 0;
+        await using var provider = CreateProvider(_ =>
+        {
+            createdPipelines++;
+            return new DisposableInboundMessagePipeline();
+        });
+        var errorDependencies = CreateErrorStrategy(deadLetteringEnabled: true);
+        errorDependencies.DeadLetterPublisher
             .Setup(x => x.PublishAsync(
-                It.IsAny<string>(),
-                It.IsAny<string>(),
-                true,
-                It.IsAny<BasicProperties>(),
-                It.IsAny<ReadOnlyMemory<byte>>(),
+                It.IsAny<RabbitMqConsumeContext>(),
+                DeadLetterReason.UnknownContract,
+                null,
                 CancellationToken.None))
             .ThrowsAsync(new InvalidOperationException("broker unavailable"));
-        var consumer = CreateConsumer(
-            provider,
-            errorDependencies.Strategy,
-            unhandledDependencies.Strategy);
+        var consumer = CreateConsumer(provider, errorDependencies.Strategy);
         var channel = new Mock<IChannel>(MockBehavior.Strict);
         channel
-            .Setup(x => x.BasicNackAsync(
-                1,
-                false,
-                true,
-                CancellationToken.None))
+            .Setup(x => x.BasicNackAsync(1, false, true, CancellationToken.None))
             .Returns(ValueTask.CompletedTask);
-        var originalProperties =
-            RabbitMqMessagePropertiesMapper.MapToBrokerProperties(
-                "events/clients/client-created",
-                new MessageMetadata(
-                    Guid.NewGuid(),
-                    DateTimeOffset.UtcNow));
-        var properties = new BasicProperties(originalProperties)
-        {
-            Type = "events/clients/client-deleted"
-        };
 
         await consumer.ConsumeAsync(
             channel.Object,
             CreateSubscription(),
-            CreateDelivery(new ClientCreatedEvent("Acme"), properties),
+            CreateDelivery(new ClientCreatedEvent("Acme"), CreatePropertiesWithType("events/clients/client-deleted")),
             CancellationToken.None);
 
         Assert.Equal(0, createdPipelines);
-        errorDependencies.VerifyNoCalls();
-        unhandledDependencies.Publisher.VerifyAll();
+        errorDependencies.DeadLetterPublisher.VerifyAll();
+        errorDependencies.DelayedRetryPublisher.VerifyNoOtherCalls();
         channel.VerifyAll();
     }
 
@@ -900,15 +803,9 @@ public sealed class RabbitMqMessageConsumerTests
     private static RabbitMqMessageConsumer CreateConsumer(
         ServiceProvider provider,
         RabbitMqConsumeErrorStrategy errorStrategy,
-        RabbitMqUnhandledMessageStrategy? unhandledStrategy = null,
         InMemoryRetryOptions? retryOptions = null,
         TimeProvider? timeProvider = null)
     {
-        unhandledStrategy ??= new RabbitMqUnhandledMessageStrategy(
-            NullLogger<RabbitMqUnhandledMessageStrategy>.Instance,
-            new RabbitMqUnhandledRouteResolver(),
-            new Mock<IRabbitMqPublisher>(MockBehavior.Strict).Object);
-
         var retryExecutor = new InMemoryRetryExecutor(
             Options.Create(retryOptions ?? new InMemoryRetryOptions()),
             timeProvider ?? TimeProvider.System);
@@ -918,8 +815,7 @@ public sealed class RabbitMqMessageConsumerTests
             new MessageJsonSerializer(),
             retryExecutor,
             provider.GetRequiredService<IMessageDispatchCatalog>(),
-            errorStrategy,
-            unhandledStrategy);
+            errorStrategy);
     }
 
     private static MessageDispatchCatalog CreateDispatchCatalog()
@@ -952,15 +848,16 @@ public sealed class RabbitMqMessageConsumerTests
             delayedRetryPublisher);
     }
 
-    private static UnhandledStrategyDependencies CreateUnhandledStrategy()
+    private static BasicProperties CreatePropertiesWithType(string? contractType)
     {
-        var publisher = new Mock<IRabbitMqPublisher>(MockBehavior.Strict);
-        var strategy = new RabbitMqUnhandledMessageStrategy(
-            NullLogger<RabbitMqUnhandledMessageStrategy>.Instance,
-            new RabbitMqUnhandledRouteResolver(),
-            publisher.Object);
+        var properties = RabbitMqMessagePropertiesMapper.MapToBrokerProperties(
+            "events/clients/client-created",
+            new MessageMetadata(Guid.NewGuid(), DateTimeOffset.UtcNow));
 
-        return new UnhandledStrategyDependencies(strategy, publisher);
+        return new BasicProperties(properties)
+        {
+            Type = contractType
+        };
     }
 
     private static RabbitMqSubscription CreateSubscription(
@@ -1040,10 +937,6 @@ public sealed class RabbitMqMessageConsumerTests
             DelayedRetryPublisher.VerifyNoOtherCalls();
         }
     }
-
-    private sealed record UnhandledStrategyDependencies(
-        RabbitMqUnhandledMessageStrategy Strategy,
-        Mock<IRabbitMqPublisher> Publisher);
 
     private sealed class DisposableInboundMessagePipeline(Exception? exception = null)
         : IInboundMessagePipeline, IAsyncDisposable

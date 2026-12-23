@@ -28,6 +28,10 @@ public sealed class RabbitMqConsumerBuilder
         TimeSpan.FromMinutes(5)
     ];
 
+    /// <summary>
+    /// Disables the Asyncomnia dead-letter queue. Messages that cannot be processed are rejected
+    /// without requeue and are lost unless the queue has its own broker-level dead-letter exchange.
+    /// </summary>
     public void DisableDeadLettering()
     {
         DeadLetteringEnabled = false;

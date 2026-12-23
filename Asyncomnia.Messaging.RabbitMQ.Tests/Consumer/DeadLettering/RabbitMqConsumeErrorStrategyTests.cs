@@ -62,7 +62,7 @@ public sealed class RabbitMqConsumeErrorStrategyTests
             .Setup(x => x.TryPublishAsync(context, CancellationToken.None))
             .ReturnsAsync(false);
         deadLetterPublisher
-            .Setup(x => x.PublishAsync(context, CancellationToken.None))
+            .Setup(x => x.PublishAsync(context, DeadLetterReason.ProcessingFailed, It.IsAny<Exception?>(), CancellationToken.None))
             .Returns(Task.CompletedTask);
         var strategy = CreateStrategy(deadLetterPublisher, delayedRetryPublisher, true);
 
@@ -105,7 +105,7 @@ public sealed class RabbitMqConsumeErrorStrategyTests
             .Setup(x => x.TryPublishAsync(context, CancellationToken.None))
             .ReturnsAsync(false);
         deadLetterPublisher
-            .Setup(x => x.PublishAsync(context, CancellationToken.None))
+            .Setup(x => x.PublishAsync(context, DeadLetterReason.ProcessingFailed, It.IsAny<Exception?>(), CancellationToken.None))
             .ThrowsAsync(new InvalidOperationException("broker unavailable"));
         var strategy = CreateStrategy(deadLetterPublisher, delayedRetryPublisher, true);
 
@@ -130,7 +130,7 @@ public sealed class RabbitMqConsumeErrorStrategyTests
             .Setup(x => x.TryPublishAsync(context, cancellationTokenSource.Token))
             .ReturnsAsync(false);
         deadLetterPublisher
-            .Setup(x => x.PublishAsync(context, cancellationTokenSource.Token))
+            .Setup(x => x.PublishAsync(context, DeadLetterReason.ProcessingFailed, It.IsAny<Exception?>(), cancellationTokenSource.Token))
             .ThrowsAsync(new OperationCanceledException(cancellationTokenSource.Token));
         var strategy = CreateStrategy(deadLetterPublisher, delayedRetryPublisher, true);
 
@@ -145,19 +145,39 @@ public sealed class RabbitMqConsumeErrorStrategyTests
     }
 
     [Fact]
-    public async Task HandleErrorAsync_WhenExceptionIsPermanent_SkipsBrokerRetryAndDeadLetters()
+    public async Task HandleErrorAsync_WhenRetryIsNotScheduled_DeadLettersWithProcessingFailedReasonAndOriginalException()
     {
         var context = CreateContext();
+        var exception = new InvalidOperationException("handler failed");
         var deadLetterPublisher = new Mock<IRabbitMqDeadLetterPublisher>(MockBehavior.Strict);
         var delayedRetryPublisher = new Mock<IRabbitMqDelayedRetryPublisher>(MockBehavior.Strict);
+        delayedRetryPublisher
+            .Setup(x => x.TryPublishAsync(context, CancellationToken.None))
+            .ReturnsAsync(false);
         deadLetterPublisher
-            .Setup(x => x.PublishAsync(context, CancellationToken.None))
+            .Setup(x => x.PublishAsync(context, DeadLetterReason.ProcessingFailed, exception, CancellationToken.None))
             .Returns(Task.CompletedTask);
         var strategy = CreateStrategy(deadLetterPublisher, delayedRetryPublisher, true);
 
-        var response = await strategy.HandleErrorAsync(
-            context,
-            new PermanentMessageException("validation failed"));
+        var response = await strategy.HandleErrorAsync(context, exception);
+
+        Assert.Equal(AckResponse.Ack, response);
+        deadLetterPublisher.VerifyAll();
+    }
+
+    [Fact]
+    public async Task HandleErrorAsync_WhenExceptionIsPermanent_SkipsBrokerRetryAndDeadLetters()
+    {
+        var context = CreateContext();
+        var exception = new PermanentMessageException("validation failed");
+        var deadLetterPublisher = new Mock<IRabbitMqDeadLetterPublisher>(MockBehavior.Strict);
+        var delayedRetryPublisher = new Mock<IRabbitMqDelayedRetryPublisher>(MockBehavior.Strict);
+        deadLetterPublisher
+            .Setup(x => x.PublishAsync(context, DeadLetterReason.ProcessingFailed, exception, CancellationToken.None))
+            .Returns(Task.CompletedTask);
+        var strategy = CreateStrategy(deadLetterPublisher, delayedRetryPublisher, true);
+
+        var response = await strategy.HandleErrorAsync(context, exception);
 
         Assert.Equal(AckResponse.Ack, response);
         deadLetterPublisher.VerifyAll();
@@ -205,6 +225,94 @@ public sealed class RabbitMqConsumeErrorStrategyTests
 
         await Assert.ThrowsAsync<ArgumentNullException>(async () =>
             await strategy.HandleErrorAsync(CreateContext(), null!));
+    }
+
+    [Theory]
+    [InlineData(DeadLetterReason.MissingContractType)]
+    [InlineData(DeadLetterReason.UnknownContract)]
+    [InlineData(DeadLetterReason.NotConfiguredForSubscription)]
+    public async Task DeadLetterAsync_WhenPublishSucceeds_ReturnsAckWithoutBrokerRetry(string reason)
+    {
+        var context = CreateContext();
+        var deadLetterPublisher = new Mock<IRabbitMqDeadLetterPublisher>(MockBehavior.Strict);
+        var delayedRetryPublisher = new Mock<IRabbitMqDelayedRetryPublisher>(MockBehavior.Strict);
+        deadLetterPublisher
+            .Setup(x => x.PublishAsync(context, reason, null, CancellationToken.None))
+            .Returns(Task.CompletedTask);
+        var strategy = CreateStrategy(deadLetterPublisher, delayedRetryPublisher, true);
+
+        var response = await strategy.DeadLetterAsync(context, reason, exception: null);
+
+        Assert.Equal(AckResponse.Ack, response);
+        deadLetterPublisher.VerifyAll();
+        delayedRetryPublisher.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task DeadLetterAsync_PassesExceptionToPublisher()
+    {
+        var context = CreateContext();
+        var exception = new FormatException("invalid json");
+        var deadLetterPublisher = new Mock<IRabbitMqDeadLetterPublisher>(MockBehavior.Strict);
+        deadLetterPublisher
+            .Setup(x => x.PublishAsync(context, DeadLetterReason.InvalidMessage, exception, CancellationToken.None))
+            .Returns(Task.CompletedTask);
+        var strategy = CreateStrategy(deadLetterPublisher, new Mock<IRabbitMqDelayedRetryPublisher>(MockBehavior.Strict), true);
+
+        var response = await strategy.DeadLetterAsync(context, DeadLetterReason.InvalidMessage, exception);
+
+        Assert.Equal(AckResponse.Ack, response);
+        deadLetterPublisher.VerifyAll();
+    }
+
+    [Fact]
+    public async Task DeadLetterAsync_WhenDeadLetteringIsDisabled_ReturnsNackWithoutRequeue()
+    {
+        var deadLetterPublisher = new Mock<IRabbitMqDeadLetterPublisher>(MockBehavior.Strict);
+        var strategy = CreateStrategy(deadLetterPublisher, new Mock<IRabbitMqDelayedRetryPublisher>(MockBehavior.Strict), false);
+
+        var response = await strategy.DeadLetterAsync(CreateContext(), DeadLetterReason.UnknownContract, exception: null);
+
+        Assert.Equal(AckResponse.NackWithoutRequeue, response);
+        deadLetterPublisher.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task DeadLetterAsync_WhenPublishFails_ReturnsNackWithRequeue()
+    {
+        var context = CreateContext();
+        var deadLetterPublisher = new Mock<IRabbitMqDeadLetterPublisher>(MockBehavior.Strict);
+        deadLetterPublisher
+            .Setup(x => x.PublishAsync(context, DeadLetterReason.UnknownContract, null, CancellationToken.None))
+            .ThrowsAsync(new InvalidOperationException("broker unavailable"));
+        var strategy = CreateStrategy(deadLetterPublisher, new Mock<IRabbitMqDelayedRetryPublisher>(MockBehavior.Strict), true);
+
+        var response = await strategy.DeadLetterAsync(context, DeadLetterReason.UnknownContract, exception: null);
+
+        Assert.Equal(AckResponse.NackWithRequeue, response);
+        deadLetterPublisher.VerifyAll();
+    }
+
+    [Fact]
+    public async Task DeadLetterAsync_WhenPublishIsCancelled_ReturnsNackWithRequeue()
+    {
+        var context = CreateContext();
+        using var cancellationTokenSource = new CancellationTokenSource();
+        cancellationTokenSource.Cancel();
+        var deadLetterPublisher = new Mock<IRabbitMqDeadLetterPublisher>(MockBehavior.Strict);
+        deadLetterPublisher
+            .Setup(x => x.PublishAsync(context, DeadLetterReason.UnknownContract, null, cancellationTokenSource.Token))
+            .ThrowsAsync(new OperationCanceledException(cancellationTokenSource.Token));
+        var strategy = CreateStrategy(deadLetterPublisher, new Mock<IRabbitMqDelayedRetryPublisher>(MockBehavior.Strict), true);
+
+        var response = await strategy.DeadLetterAsync(
+            context,
+            DeadLetterReason.UnknownContract,
+            exception: null,
+            cancellationTokenSource.Token);
+
+        Assert.Equal(AckResponse.NackWithRequeue, response);
+        deadLetterPublisher.VerifyAll();
     }
 
     private static RabbitMqConsumeErrorStrategy CreateStrategy(

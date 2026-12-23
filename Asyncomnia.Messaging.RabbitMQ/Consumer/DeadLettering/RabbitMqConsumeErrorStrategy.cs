@@ -42,17 +42,6 @@ internal sealed class RabbitMqConsumeErrorStrategy(
                 _logger.LogWarning("Message from queue {QueueName} was scheduled for broker retry", context.QueueName);
                 return AckResponse.Ack;
             }
-
-            if (!_options.DeadLetteringEnabled)
-            {
-                return AckResponse.NackWithoutRequeue;
-            }
-
-            await _deadLetterPublisher.PublishAsync(context, token);
-
-            _logger.LogWarning("Message from queue {QueueName} was published to the dead-letter exchange", context.QueueName);
-
-            return AckResponse.Ack;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
@@ -65,6 +54,44 @@ internal sealed class RabbitMqConsumeErrorStrategy(
             _logger.LogError(
                 publishException,
                 "Failed to publish message from queue {QueueName} to retry or dead-letter topology. Message will be requeued",
+                context.QueueName);
+
+            return AckResponse.NackWithRequeue;
+        }
+
+        return await DeadLetterAsync(context, DeadLetterReason.ProcessingFailed, exception, token);
+    }
+
+    // Used directly by the consumer for messages that can never be handled, so they bypass all retries
+    public async ValueTask<AckResponse> DeadLetterAsync(RabbitMqConsumeContext context, string reason, Exception? exception, CancellationToken token = default)
+    {
+        if (!_options.DeadLetteringEnabled)
+        {
+            _logger.LogWarning(exception,
+                "Message from queue {QueueName} was rejected because dead-lettering is disabled. ContractType={ContractType}, Reason={Reason}",
+                context.QueueName, context.Properties.Type, reason);
+
+            return AckResponse.NackWithoutRequeue;
+        }
+
+        try
+        {
+            await _deadLetterPublisher.PublishAsync(context, reason, exception, token);
+
+            _logger.LogWarning(null,
+                "Message from queue {QueueName} was published to the dead-letter exchange. ContractType={ContractType}, Reason={Reason}",
+                context.QueueName, context.Properties.Type, reason);
+
+            return AckResponse.Ack;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            return AckResponse.NackWithRequeue;
+        }
+        catch (Exception publishException)
+        {
+            _logger.LogError(publishException,
+                "Failed to publish message from queue {QueueName} to dead-letter topology. Message will be requeued",
                 context.QueueName);
 
             return AckResponse.NackWithRequeue;
