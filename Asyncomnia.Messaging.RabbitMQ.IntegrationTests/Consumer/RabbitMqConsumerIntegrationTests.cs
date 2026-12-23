@@ -67,6 +67,98 @@ public sealed class RabbitMqConsumerIntegrationTests
     }
 
     [Fact]
+    public async Task Event_WithHeaders_HandlerReceivesHeaders()
+    {
+        var endpointName = CreateEndpointName();
+        var probe = new MessageProbe<ClientCreatedEvent>();
+        using var host = CreateHost(
+            endpointName,
+            services => services.AddSingleton(probe),
+            messaging => messaging
+                .RegisterEventHandler<
+                    ClientCreatedEvent,
+                    ClientCreatedEventHandler>());
+        using var cancellationTokenSource =
+            new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var ct = cancellationTokenSource.Token;
+        await host.StartAsync(ct);
+
+        try
+        {
+            await using var scope = host.Services.CreateAsyncScope();
+            var publisher = scope.ServiceProvider
+                .GetRequiredService<IEventPublisher>();
+
+            await publisher.PublishAsync(
+                new ClientCreatedEvent(Guid.NewGuid(), "Acme"),
+                new MessageDispatchOptions
+                {
+                    Headers = new Dictionary<string, string>
+                    {
+                        ["tenant-id"] = "acme",
+                        ["user-name"] = "Zażółć gęślą jaźń"
+                    }
+                },
+                ct);
+            var handled = await probe.WaitAsync(ct);
+
+            Assert.Equal(2, handled.Metadata.Headers.Count);
+            Assert.Equal("acme", handled.Metadata.Headers["tenant-id"]);
+            Assert.Equal("Zażółć gęślą jaźń", handled.Metadata.Headers["user-name"]);
+        }
+        finally
+        {
+            await StopHostAsync(host);
+        }
+    }
+
+    [Fact]
+    public async Task Event_WithHeaders_AfterBrokerRetry_HandlerReceivesOnlyCustomHeaders()
+    {
+        var endpointName = CreateEndpointName();
+        var probe = new MessageProbe<ClientCreatedEvent>();
+        using var host = CreateHost(
+            endpointName,
+            services => services
+                .AddSingleton(probe)
+                .AddSingleton<FirstAttemptFailureGate>(),
+            messaging => messaging
+                .RegisterEventHandler<
+                    ClientCreatedEvent,
+                    FailingOnceClientCreatedEventHandler>(),
+            options => options.UseBrokerRetries(TimeSpan.FromMilliseconds(100)));
+        using var cancellationTokenSource =
+            new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var ct = cancellationTokenSource.Token;
+        await host.StartAsync(ct);
+
+        try
+        {
+            await using var scope = host.Services.CreateAsyncScope();
+            var publisher = scope.ServiceProvider
+                .GetRequiredService<IEventPublisher>();
+
+            await publisher.PublishAsync(
+                new ClientCreatedEvent(Guid.NewGuid(), "Acme"),
+                new MessageDispatchOptions
+                {
+                    Headers = new Dictionary<string, string> { ["tenant-id"] = "acme" }
+                },
+                ct);
+            var handled = await probe.WaitAsync(ct);
+
+            // The redelivered message carries x-asyncomnia-broker-retry and x-death, which must stay hidden
+            var header = Assert.Single(handled.Metadata.Headers);
+            Assert.Equal("tenant-id", header.Key);
+            Assert.Equal("acme", header.Value);
+        }
+        finally
+        {
+            await StopHostAsync(host);
+        }
+    }
+
+    [Fact]
     public async Task EventAndCommand_AreConsumedFromIndependentQueues()
     {
         var endpointName = CreateEndpointName();

@@ -1,5 +1,6 @@
 using Asyncomnia.Messaging.DependencyInjection;
 using Asyncomnia.Messaging.DelayedPublishing;
+using Asyncomnia.Messaging.Outbox;
 using Asyncomnia.Messaging.SqlServer.EFCore.IntegrationTests.Infrastructure;
 using Asyncomnia.Messaging.SqlServer.EFCore.IntegrationTests.TestDoubles;
 using Microsoft.Data.SqlClient;
@@ -163,6 +164,31 @@ public sealed class EntityFrameworkCoreDelayedPublishingIntegrationTests : IAsyn
         Assert.Equal(1, movedCount);
         Assert.Equal(0, await CountDelayedMessagesAsync());
         Assert.Equal(1, await CountOutboxMessagesAsync());
+    }
+
+    [Fact]
+    public async Task MoveDueToOutboxAsync_PreservesHeadersWrittenByEntityFrameworkCore()
+    {
+        await using var scope = _host!.Services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<IntegrationDbContext>();
+        var scheduler = scope.ServiceProvider.GetRequiredService<IMessageScheduler>();
+        var delayedStore = scope.ServiceProvider.GetRequiredService<IDelayedMessageStore>();
+        var outboxStore = scope.ServiceProvider.GetRequiredService<IOutboxStore>();
+        await scheduler.ScheduleAsync(
+            new OrderCreatedEvent(Guid.NewGuid()),
+            UtcNow.AddMinutes(-1),
+            new MessageDispatchOptions
+            {
+                Headers = new Dictionary<string, string> { ["tenant-id"] = "acme" }
+            });
+        await context.SaveChangesAsync();
+
+        Assert.Equal(1, await delayedStore.MoveDueToOutboxAsync(UtcNow, batchSize: 10));
+
+        var claimedMessage = Assert.Single(await outboxStore.ClaimAsync(10, TimeSpan.FromMinutes(1)));
+        var header = Assert.Single(claimedMessage.Message.Headers);
+        Assert.Equal("tenant-id", header.Key);
+        Assert.Equal("acme", header.Value);
     }
 
     public async Task InitializeAsync()

@@ -1,5 +1,6 @@
 using Asyncomnia.Messaging.DependencyInjection;
 using Asyncomnia.Messaging.DelayedPublishing;
+using Asyncomnia.Messaging.Outbox;
 using Asyncomnia.Messaging.SqlServer.IntegrationTests.Infrastructure;
 using Asyncomnia.Messaging.SqlServer.IntegrationTests.TestDoubles;
 using Asyncomnia.Messaging.Transport;
@@ -281,6 +282,38 @@ public sealed class SqlServerDelayedPublishingIntegrationTests : IAsyncLifetime
 
         Assert.Equal(1, await CountDelayedMessagesAsync());
         Assert.Equal(1, await CountOutboxMessagesAsync());
+    }
+
+    [Fact]
+    public async Task MoveDueToOutboxAsync_PreservesHeadersAndStoresNullWithoutHeaders()
+    {
+        await using var scope = _host!.Services.CreateAsyncScope();
+        var scheduler = scope.ServiceProvider.GetRequiredService<IMessageScheduler>();
+        var delayedStore = scope.ServiceProvider.GetRequiredService<IDelayedMessageStore>();
+        var outboxStore = scope.ServiceProvider.GetRequiredService<IOutboxStore>();
+        await scheduler.ScheduleAsync(
+            new OrderCreatedEvent(Guid.NewGuid()),
+            UtcNow.AddMinutes(-2),
+            new MessageDispatchOptions
+            {
+                Headers = new Dictionary<string, string> { ["tenant-id"] = "acme" }
+            });
+        await scheduler.ScheduleAsync(
+            new OrderCreatedEvent(Guid.NewGuid()),
+            UtcNow.AddMinutes(-1));
+
+        var movedCount = await delayedStore.MoveDueToOutboxAsync(UtcNow, batchSize: 10);
+
+        Assert.Equal(2, movedCount);
+        Assert.Equal(
+            1,
+            await ExecuteScalarAsync<int>("SELECT COUNT(*) FROM [asyncomnia].[Outbox] WHERE [Headers] IS NULL"));
+
+        var claimedMessages = await outboxStore.ClaimAsync(10, TimeSpan.FromMinutes(1));
+
+        Assert.Equal(2, claimedMessages.Count);
+        var withHeaders = Assert.Single(claimedMessages, message => message.Message.Headers.Count > 0);
+        Assert.Equal("acme", withHeaders.Message.Headers["tenant-id"]);
     }
 
     [Fact]

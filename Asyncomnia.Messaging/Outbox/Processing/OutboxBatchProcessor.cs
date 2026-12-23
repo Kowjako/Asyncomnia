@@ -56,6 +56,7 @@ internal sealed class OutboxBatchProcessor
             var metadata = new MessageMetadata(claimedMessage.Message.MessageId, claimedMessage.Message.CreatedAt)
             {
                 CorrelationId = claimedMessage.Message.CorrelationId,
+                Headers = claimedMessage.Message.Headers,
             };
 
             var outboundMessage = new OutboundMessage(

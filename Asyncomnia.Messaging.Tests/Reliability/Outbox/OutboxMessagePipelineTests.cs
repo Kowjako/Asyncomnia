@@ -47,6 +47,42 @@ public sealed class OutboxMessagePipelineTests
     }
 
     [Fact]
+    public async Task PublishAsync_WritesEnvelopeHeaders()
+    {
+        OutboxMessage? writtenMessage = null;
+        var writer = CreateWriter((message, _) => writtenMessage = message);
+        await using var provider = CreateProvider(DateTimeOffset.UtcNow, writer.Object);
+        await using var scope = provider.CreateAsyncScope();
+        var publisher = scope.ServiceProvider.GetRequiredService<IEventPublisher>();
+
+        await publisher.PublishAsync(
+            new TestOutboxEvent("event-value"),
+            new MessageDispatchOptions
+            {
+                Headers = new Dictionary<string, string> { ["tenant-id"] = "acme" }
+            });
+
+        var outboxMessage = Assert.IsType<OutboxMessage>(writtenMessage);
+        var header = Assert.Single(outboxMessage.Headers);
+        Assert.Equal("tenant-id", header.Key);
+        Assert.Equal("acme", header.Value);
+    }
+
+    [Fact]
+    public async Task SendAsync_WithoutHeaders_WritesEmptyHeaders()
+    {
+        OutboxMessage? writtenMessage = null;
+        var writer = CreateWriter((message, _) => writtenMessage = message);
+        await using var provider = CreateProvider(DateTimeOffset.UtcNow, writer.Object);
+        await using var scope = provider.CreateAsyncScope();
+        var sender = scope.ServiceProvider.GetRequiredService<ICommandSender>();
+
+        await sender.SendAsync(new TestOutboxCommand("command-value"));
+
+        Assert.Empty(Assert.IsType<OutboxMessage>(writtenMessage).Headers);
+    }
+
+    [Fact]
     public async Task SendAsync_WritesSerializedCommand()
     {
         OutboxMessage? writtenMessage = null;

@@ -1,5 +1,4 @@
-﻿using Asyncomnia.Messaging.SqlServer;
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace Asyncomnia.Messaging.SqlServer.EFCore.DelayedPublishing;
@@ -53,5 +52,10 @@ internal sealed class DelayedMessageEntryConfiguration : IEntityTypeConfiguratio
             .HasIndex(entry => entry.MessageId)
             .IsUnique()
             .HasDatabaseName("UQ_Delayed_MessageId");
+
+        builder
+            .Property(entry => entry.Headers)
+            .HasColumnType("nvarchar(max)")
+            .IsRequired(false);
     }
 }

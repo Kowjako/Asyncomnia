@@ -48,6 +48,10 @@ public sealed class DelayedMessageEntryConfigurationTests
         Assert.Equal(
             "datetimeoffset(7)",
             entityType.FindProperty(nameof(DelayedMessageEntry.DeliverAt))!.GetColumnType());
+        Assert.Equal(
+            "nvarchar(max)",
+            entityType.FindProperty(nameof(DelayedMessageEntry.Headers))!.GetColumnType());
+        Assert.True(entityType.FindProperty(nameof(DelayedMessageEntry.Headers))!.IsNullable);
 
         var messageIdIndex = Assert.Single(entityType.GetIndexes());
         Assert.True(messageIdIndex.IsUnique);

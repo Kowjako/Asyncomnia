@@ -71,6 +71,29 @@ public sealed class EntityFrameworkCoreOutboxIntegrationTests : IAsyncLifetime
         Assert.Equal(0, await CountOutboxMessagesAsync());
     }
 
+    [Fact]
+    public async Task SaveChanges_WithHeaders_StoresHeadersAndReturnsThemWhenClaimed()
+    {
+        await using var scope = _host!.Services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<IntegrationDbContext>();
+        var publisher = scope.ServiceProvider.GetRequiredService<IEventPublisher>();
+
+        await publisher.PublishAsync(
+            new OrderCreatedEvent(Guid.NewGuid()),
+            new MessageDispatchOptions
+            {
+                Headers = new Dictionary<string, string> { ["tenant-id"] = "acme" }
+            });
+        await context.SaveChangesAsync();
+
+        var store = scope.ServiceProvider.GetRequiredService<IOutboxStore>();
+        var claimedMessage = Assert.Single(await store.ClaimAsync(10, TimeSpan.FromMinutes(1)));
+
+        var header = Assert.Single(claimedMessage.Message.Headers);
+        Assert.Equal("tenant-id", header.Key);
+        Assert.Equal("acme", header.Value);
+    }
+
     public async Task InitializeAsync()
     {
         var builder = Host.CreateApplicationBuilder();

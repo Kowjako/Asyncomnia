@@ -3,6 +3,7 @@ using System.Data.Common;
 using Asyncomnia.Messaging.DelayedPublishing;
 using Asyncomnia.Messaging.SqlServer;
 using Asyncomnia.Messaging.SqlServer.Infrastructure.Connection;
+using Asyncomnia.Messaging.SqlServer.Serialization;
 using Asyncomnia.Messaging.SqlServer.Transactions;
 
 namespace Asyncomnia.Messaging.SqlServer.DelayedPublishing;
@@ -18,6 +19,7 @@ internal sealed class SqlServerDelayedMessageWriter(IDbTransactionAccessor trans
             [ContractType],
             [MessageJson],
             [CorrelationId],
+            [Headers],
             [CreatedAt],
             [DeliverAt]
         )
@@ -28,6 +30,7 @@ internal sealed class SqlServerDelayedMessageWriter(IDbTransactionAccessor trans
             @ContractType,
             @MessageJson,
             @CorrelationId,
+            @Headers,
             @CreatedAt,
             @DeliverAt
         )";
@@ -124,6 +127,7 @@ internal sealed class SqlServerDelayedMessageWriter(IDbTransactionAccessor trans
         AddParameter(command, "@ContractType", DbType.String, message.ContractType, size: 1000);
         AddParameter(command, "@MessageJson", DbType.String, message.MessageJson, size: -1);
         AddParameter(command, "@CorrelationId", DbType.Guid, message.CorrelationId);
+        AddParameter(command, "@Headers", DbType.String, SqlServerHeadersSerializer.SerializeHeaders(message.Headers), size: -1);
         AddParameter(command, "@CreatedAt", DbType.DateTimeOffset, message.CreatedAt);
         AddParameter(command, "@DeliverAt", DbType.DateTimeOffset, message.DeliverAt);
 

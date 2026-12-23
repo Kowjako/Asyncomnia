@@ -1,7 +1,7 @@
 ﻿using System.Data;
 using Asyncomnia.Messaging.Outbox;
-using Asyncomnia.Messaging.SqlServer;
 using Asyncomnia.Messaging.SqlServer.Infrastructure.Connection;
+using Asyncomnia.Messaging.SqlServer.Serialization;
 
 namespace Asyncomnia.Messaging.SqlServer.Outbox;
 
@@ -29,6 +29,7 @@ internal sealed class SqlServerOutboxStore(ISqlServerConnectionFactory connectio
                     ContractType,
                     MessageJson,
                     CorrelationId,
+                    Headers,
                     CreatedAt,
                     AttemptNumber,
                     AvailableAt,
@@ -60,7 +61,8 @@ internal sealed class SqlServerOutboxStore(ISqlServerConnectionFactory connectio
                 inserted.CreatedAt,
                 inserted.LeaseId,
                 inserted.AttemptNumber,
-                inserted.LeaseExpiresAt";
+                inserted.LeaseExpiresAt,
+                inserted.Headers";
 
         await using var connection = await _connectionFactory.OpenConnectionAsync(token);
 
@@ -85,8 +87,13 @@ internal sealed class SqlServerOutboxStore(ISqlServerConnectionFactory connectio
             var claimedLeaseId = reader.GetGuid(5);
             var attemptNumber = reader.GetInt32(6);
             var leaseExpiresAt = reader.GetFieldValue<DateTimeOffset>(7);
+            var headers = SqlServerHeadersSerializer.DeserializeHeaders(reader.IsDBNull(8) ? null : reader.GetString(8));
 
-            var outboxMessage = new OutboxMessage(messageId, contractType, messageJson, correlationId, createdAt);
+            var outboxMessage = new OutboxMessage(messageId, contractType, messageJson, correlationId, createdAt)
+            {
+                Headers = headers
+            };
+
             messages.Add(new ClaimedOutboxMessage(outboxMessage, claimedLeaseId, attemptNumber, leaseExpiresAt));
         }
 

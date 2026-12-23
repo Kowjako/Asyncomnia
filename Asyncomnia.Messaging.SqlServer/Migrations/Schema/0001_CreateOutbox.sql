@@ -11,6 +11,7 @@ BEGIN
         [ContractType] nvarchar(1000) NOT NULL,
         [MessageJson] nvarchar(max) NOT NULL,
         [CorrelationId] uniqueidentifier NULL,
+        [Headers] nvarchar(max) NULL,
         [CreatedAt] datetimeoffset(7) NOT NULL,
 
         [AttemptNumber] int NOT NULL CONSTRAINT [DF_Outbox_AttemptNumber] DEFAULT (0),

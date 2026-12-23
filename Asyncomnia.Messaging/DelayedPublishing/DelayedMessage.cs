@@ -1,4 +1,6 @@
-﻿namespace Asyncomnia.Messaging.DelayedPublishing;
+﻿using System.Collections.ObjectModel;
+
+namespace Asyncomnia.Messaging.DelayedPublishing;
 
 public sealed record DelayedMessage
 {
@@ -9,6 +11,7 @@ public sealed record DelayedMessage
     public Guid? CorrelationId { get; }
     public DateTimeOffset CreatedAt { get; }
     public DateTimeOffset DeliverAt { get; }
+    public IReadOnlyDictionary<string, string> Headers { get; init; } = ReadOnlyDictionary<string, string>.Empty;
 
     public DelayedMessage(Guid scheduleId, Guid messageId, string contractType,
         string messageJson, Guid? correlationId, DateTimeOffset createdAt, DateTimeOffset deliverAt)

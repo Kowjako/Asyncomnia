@@ -38,6 +38,30 @@ internal sealed class FailingClientCreatedEventHandler : IEventHandler<ClientCre
     }
 }
 
+internal sealed class FirstAttemptFailureGate
+{
+    private int _attempts;
+
+    public bool IsFirstAttempt() => Interlocked.Increment(ref _attempts) == 1;
+}
+
+internal sealed class FailingOnceClientCreatedEventHandler(
+    MessageProbe<ClientCreatedEvent> probe,
+    FirstAttemptFailureGate gate) : IEventHandler<ClientCreatedEvent>
+{
+    public Task HandleAsync(ClientCreatedEvent message, MessageMetadata metadata, CancellationToken cancellationToken)
+    {
+        if (gate.IsFirstAttempt())
+        {
+            return Task.FromException(
+                new InvalidOperationException("Handler failed on first attempt for integration test"));
+        }
+
+        probe.Record(message, metadata);
+        return Task.CompletedTask;
+    }
+}
+
 internal sealed class BrokerRetryProbe(int expectedAttempts)
 {
     private readonly TaskCompletionSource<int> _expectedAttemptsReached =

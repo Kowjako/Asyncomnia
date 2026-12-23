@@ -43,7 +43,10 @@ internal sealed class MessageScheduler(
 
         var delayedMessage = new DelayedMessage(scheduleId, envelope.Metadata.MessageId,
             MessageContractResolver.Resolve(messageType).Id, _serializer.SerializeToString(message),
-            envelope.Metadata.CorrelationId, envelope.Metadata.CreatedAt, deliverAt);
+            envelope.Metadata.CorrelationId, envelope.Metadata.CreatedAt, deliverAt)
+        {
+            Headers = envelope.Metadata.Headers
+        };
 
         await _writer.WriteAsync(delayedMessage, token);
         return scheduleId;

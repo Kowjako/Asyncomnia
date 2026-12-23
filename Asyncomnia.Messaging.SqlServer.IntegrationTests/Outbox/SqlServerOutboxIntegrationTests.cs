@@ -85,6 +85,47 @@ public sealed class SqlServerOutboxIntegrationTests : IAsyncLifetime
         Assert.Contains(orderId.ToString(), claimedMessage.Message.MessageJson);
     }
 
+    [Fact]
+    public async Task PublishAsync_WithHeaders_StoresHeadersAndReturnsThemWhenClaimed()
+    {
+        await using var scope = _host!.Services.CreateAsyncScope();
+        var publisher = scope.ServiceProvider.GetRequiredService<IEventPublisher>();
+        var headers = new Dictionary<string, string>
+        {
+            ["tenant-id"] = "acme",
+            ["user-name"] = "Zażółć \"gęślą\" jaźń"
+        };
+
+        await publisher.PublishAsync(
+            new OrderCreatedEvent(Guid.NewGuid()),
+            new MessageDispatchOptions { Headers = headers });
+
+        var store = scope.ServiceProvider.GetRequiredService<IOutboxStore>();
+        var claimedMessage = Assert.Single(await store.ClaimAsync(10, TimeSpan.FromMinutes(1)));
+
+        Assert.Equal(2, claimedMessage.Message.Headers.Count);
+        Assert.Equal("acme", claimedMessage.Message.Headers["tenant-id"]);
+        Assert.Equal("Zażółć \"gęślą\" jaźń", claimedMessage.Message.Headers["user-name"]);
+    }
+
+    [Fact]
+    public async Task PublishAsync_WithoutHeaders_StoresNullAndReturnsEmptyHeadersWhenClaimed()
+    {
+        await using var scope = _host!.Services.CreateAsyncScope();
+        var publisher = scope.ServiceProvider.GetRequiredService<IEventPublisher>();
+
+        await publisher.PublishAsync(new OrderCreatedEvent(Guid.NewGuid()));
+
+        Assert.Equal(
+            1,
+            await ExecuteScalarAsync<int>("SELECT COUNT(*) FROM [asyncomnia].[Outbox] WHERE [Headers] IS NULL"));
+
+        var store = scope.ServiceProvider.GetRequiredService<IOutboxStore>();
+        var claimedMessage = Assert.Single(await store.ClaimAsync(10, TimeSpan.FromMinutes(1)));
+
+        Assert.Empty(claimedMessage.Message.Headers);
+    }
+
     public async Task InitializeAsync()
     {
         var builder = Host.CreateApplicationBuilder();

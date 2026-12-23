@@ -74,6 +74,8 @@ public sealed class OutboxBatchProcessorTests
         Assert.Equal(claimedMessage.Message.MessageId, dispatchedMetadata.MessageId);
         Assert.Equal(claimedMessage.Message.CorrelationId, dispatchedMetadata.CorrelationId);
         Assert.Equal(claimedMessage.Message.CreatedAt, dispatchedMetadata.CreatedAt);
+        Assert.Equal(claimedMessage.Message.Headers, dispatchedMetadata.Headers);
+        Assert.Equal("acme", dispatchedMetadata.Headers["tenant-id"]);
         Assert.Equal(cancellationTokenSource.Token, dispatchedToken);
         store.Verify(
             x => x.CompleteAsync(
@@ -362,7 +364,10 @@ public sealed class OutboxBatchProcessorTests
             contractType ?? "events/reliability/test-outbox-event",
             messageJson,
             Guid.NewGuid(),
-            new DateTimeOffset(2026, 11, 5, 12, 0, 0, TimeSpan.Zero));
+            new DateTimeOffset(2026, 11, 5, 12, 0, 0, TimeSpan.Zero))
+        {
+            Headers = new Dictionary<string, string> { ["tenant-id"] = "acme" }
+        };
 
         return new ClaimedOutboxMessage(
             outboxMessage,

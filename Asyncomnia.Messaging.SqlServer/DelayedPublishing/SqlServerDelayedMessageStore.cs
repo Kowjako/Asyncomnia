@@ -1,6 +1,5 @@
 ﻿using System.Data;
 using Asyncomnia.Messaging.DelayedPublishing;
-using Asyncomnia.Messaging.SqlServer;
 using Asyncomnia.Messaging.SqlServer.Infrastructure.Connection;
 using Microsoft.Data.SqlClient;
 
@@ -20,6 +19,7 @@ internal sealed class SqlServerDelayedMessageStore(ISqlServerConnectionFactory c
             [ContractType] nvarchar(1000) NOT NULL,
             [MessageJson] nvarchar(max) NOT NULL,
             [CorrelationId] uniqueidentifier NULL,
+            [Headers] nvarchar(max) NULL,
             [CreatedAt] datetimeoffset(7) NOT NULL
         );
 
@@ -31,6 +31,7 @@ internal sealed class SqlServerDelayedMessageStore(ISqlServerConnectionFactory c
                 [ContractType],
                 [MessageJson],
                 [CorrelationId],
+                [Headers],
                 [CreatedAt],
                 [DeliverAt]
             FROM {SqlServerDelayedDefaults.QualifiedTableName} WITH (UPDLOCK, READPAST, READCOMMITTEDLOCK)
@@ -43,6 +44,7 @@ internal sealed class SqlServerDelayedMessageStore(ISqlServerConnectionFactory c
             DELETED.[ContractType],
             DELETED.[MessageJson],
             DELETED.[CorrelationId],
+            DELETED.[Headers],
             DELETED.[CreatedAt]
         INTO @DueMessages
         (
@@ -50,6 +52,7 @@ internal sealed class SqlServerDelayedMessageStore(ISqlServerConnectionFactory c
             [ContractType],
             [MessageJson],
             [CorrelationId],
+            [Headers],
             [CreatedAt]
         );
 
@@ -59,6 +62,7 @@ internal sealed class SqlServerDelayedMessageStore(ISqlServerConnectionFactory c
             [ContractType],
             [MessageJson],
             [CorrelationId],
+            [Headers],
             [CreatedAt],
             [AvailableAt]
         )
@@ -67,6 +71,7 @@ internal sealed class SqlServerDelayedMessageStore(ISqlServerConnectionFactory c
             [ContractType],
             [MessageJson],
             [CorrelationId],
+            [Headers],
             [CreatedAt],
             @OutboxAvailableAt
         FROM @DueMessages;

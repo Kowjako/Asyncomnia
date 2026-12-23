@@ -27,7 +27,10 @@ internal sealed class OutboxMessagePipeline(MessageJsonSerializer serializer, IO
         var messageJson = serializer.SerializeToString(envelope.Message);
 
         var outboxMessage = new OutboxMessage(envelope.Metadata.MessageId,
-            contractType, messageJson, envelope.Metadata.CorrelationId, envelope.Metadata.CreatedAt);
+            contractType, messageJson, envelope.Metadata.CorrelationId, envelope.Metadata.CreatedAt)
+        {
+            Headers = envelope.Metadata.Headers
+        };
 
         return writer.WriteAsync(outboxMessage, cancellationToken);
     }

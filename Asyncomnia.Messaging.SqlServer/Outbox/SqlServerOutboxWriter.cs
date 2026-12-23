@@ -1,8 +1,8 @@
 using System.Data;
 using System.Data.Common;
 using Asyncomnia.Messaging.Outbox;
-using Asyncomnia.Messaging.SqlServer;
 using Asyncomnia.Messaging.SqlServer.Infrastructure.Connection;
+using Asyncomnia.Messaging.SqlServer.Serialization;
 using Asyncomnia.Messaging.SqlServer.Transactions;
 
 namespace Asyncomnia.Messaging.SqlServer.Outbox;
@@ -16,6 +16,7 @@ internal sealed class SqlServerOutboxWriter(IDbTransactionAccessor transactionAc
             [ContractType],
             [MessageJson],
             [CorrelationId],
+            [Headers],
             [CreatedAt],
             [AvailableAt]
         )
@@ -25,6 +26,7 @@ internal sealed class SqlServerOutboxWriter(IDbTransactionAccessor transactionAc
             @ContractType,
             @MessageJson,
             @CorrelationId,
+            @Headers,
             @CreatedAt,
             @AvailableAt
         )";
@@ -81,6 +83,8 @@ internal sealed class SqlServerOutboxWriter(IDbTransactionAccessor transactionAc
         AddParameter(command, "@CorrelationId", DbType.Guid, message.CorrelationId);
         AddParameter(command, "@CreatedAt", DbType.DateTimeOffset, message.CreatedAt);
         AddParameter(command, "@AvailableAt", DbType.DateTimeOffset, message.CreatedAt);
+        AddParameter(command, "@Headers", DbType.String,
+            SqlServerHeadersSerializer.SerializeHeaders(message.Headers), size: -1);
 
         if (command is not DbCommand dbCommand)
         {

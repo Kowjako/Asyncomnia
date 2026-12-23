@@ -45,6 +45,10 @@ public sealed class OutboxEntryConfigurationTests
         Assert.Equal(
             "datetimeoffset(7)",
             entityType.FindProperty(nameof(OutboxEntry.AvailableAt))!.GetColumnType());
+        Assert.Equal(
+            "nvarchar(max)",
+            entityType.FindProperty(nameof(OutboxEntry.Headers))!.GetColumnType());
+        Assert.True(entityType.FindProperty(nameof(OutboxEntry.Headers))!.IsNullable);
     }
 
     private static TestDbContext CreateContext()

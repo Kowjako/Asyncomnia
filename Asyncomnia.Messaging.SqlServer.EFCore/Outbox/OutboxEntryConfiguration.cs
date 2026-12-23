@@ -43,5 +43,10 @@ internal sealed class OutboxEntryConfiguration : IEntityTypeConfiguration<Outbox
             .Property(entry => entry.AvailableAt)
             .HasColumnType("datetimeoffset(7)")
             .IsRequired();
+
+        builder
+            .Property(entry => entry.Headers)
+            .HasColumnType("nvarchar(max)")
+            .IsRequired(false);
     }
 }

@@ -50,6 +50,49 @@ public sealed class MessageSchedulerTests
     }
 
     [Fact]
+    public async Task ScheduleAsync_WithHeaders_WritesHeaders()
+    {
+        DelayedMessage? writtenMessage = null;
+        var writer = CreateWriter((message, _) => writtenMessage = message);
+        await using var provider = CreateProvider(DateTimeOffset.UtcNow, writer.Object);
+        await using var scope = provider.CreateAsyncScope();
+        var scheduler = scope.ServiceProvider.GetRequiredService<IMessageScheduler>();
+
+        await scheduler.ScheduleAsync(
+            new TestOutboxCommand("generate-report"),
+            TimeSpan.FromMinutes(5),
+            new MessageDispatchOptions
+            {
+                Headers = new Dictionary<string, string> { ["tenant-id"] = "acme" }
+            });
+
+        var delayedMessage = Assert.IsType<DelayedMessage>(writtenMessage);
+        var header = Assert.Single(delayedMessage.Headers);
+        Assert.Equal("tenant-id", header.Key);
+        Assert.Equal("acme", header.Value);
+    }
+
+    [Fact]
+    public async Task ScheduleAsync_WhenHeaderNameIsReserved_ThrowsWithoutWriting()
+    {
+        var writer = new Mock<IDelayedMessageWriter>(MockBehavior.Strict);
+        await using var provider = CreateProvider(DateTimeOffset.UtcNow, writer.Object);
+        await using var scope = provider.CreateAsyncScope();
+        var scheduler = scope.ServiceProvider.GetRequiredService<IMessageScheduler>();
+
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => scheduler.ScheduleAsync(
+                new TestOutboxCommand("generate-report"),
+                TimeSpan.FromMinutes(5),
+                new MessageDispatchOptions
+                {
+                    Headers = new Dictionary<string, string> { ["x-tenant-id"] = "acme" }
+                }));
+
+        writer.VerifyNoOtherCalls();
+    }
+
+    [Fact]
     public async Task ScheduleAsync_WithDelay_CalculatesDeliverAtUsingTimeProvider()
     {
         var utcNow = new DateTimeOffset(2026, 11, 15, 10, 0, 0, TimeSpan.Zero);

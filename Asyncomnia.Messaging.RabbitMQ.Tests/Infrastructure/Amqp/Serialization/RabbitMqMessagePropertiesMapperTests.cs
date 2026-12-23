@@ -1,3 +1,4 @@
+using System.Text;
 using Asyncomnia.Messaging.RabbitMQ.Infrastructure.Amqp.Serialization;
 using RabbitMQ.Client;
 
@@ -145,6 +146,121 @@ public sealed class RabbitMqMessagePropertiesMapperTests
     {
         Assert.Throws<ArgumentNullException>(
             () => RabbitMqMessagePropertiesMapper.MapToAsyncomniaProperties(null!));
+    }
+
+    [Fact]
+    public void MapToBrokerProperties_WithHeaders_WritesHeadersAsStrings()
+    {
+        var metadata = new MessageMetadata(Guid.NewGuid(), DateTimeOffset.UtcNow)
+        {
+            Headers = new Dictionary<string, string>
+            {
+                ["tenant-id"] = "acme",
+                ["empty-value"] = string.Empty
+            }
+        };
+
+        var properties = RabbitMqMessagePropertiesMapper.MapToBrokerProperties(
+            "events/clients/client-created",
+            metadata);
+
+        Assert.NotNull(properties.Headers);
+        Assert.Equal(2, properties.Headers!.Count);
+        Assert.Equal("acme", properties.Headers["tenant-id"]);
+        Assert.Equal(string.Empty, properties.Headers["empty-value"]);
+    }
+
+    [Fact]
+    public void MapToBrokerProperties_WithoutHeaders_LeavesHeadersNull()
+    {
+        var metadata = new MessageMetadata(Guid.NewGuid(), DateTimeOffset.UtcNow);
+
+        var properties = RabbitMqMessagePropertiesMapper.MapToBrokerProperties(
+            "events/clients/client-created",
+            metadata);
+
+        Assert.Null(properties.Headers);
+    }
+
+    [Fact]
+    public void MapToAsyncomniaProperties_WithoutHeaders_ReturnsEmptyHeaders()
+    {
+        var metadata = RabbitMqMessagePropertiesMapper.MapToAsyncomniaProperties(CreateValidProperties());
+
+        Assert.Empty(metadata.Headers);
+    }
+
+    [Fact]
+    public void MapToAsyncomniaProperties_WithHeaders_ReadsUtf8BytesAndStrings()
+    {
+        var properties = CreateValidProperties();
+        properties.Headers = new Dictionary<string, object?>
+        {
+            // RabbitMQ.Client returns AMQP long strings as raw UTF-8 bytes
+            ["tenant-id"] = Encoding.UTF8.GetBytes("acme"),
+            ["user-name"] = Encoding.UTF8.GetBytes("Zażółć gęślą jaźń"),
+            ["in-process"] = "value"
+        };
+
+        var metadata = RabbitMqMessagePropertiesMapper.MapToAsyncomniaProperties(properties);
+
+        Assert.Equal(3, metadata.Headers.Count);
+        Assert.Equal("acme", metadata.Headers["tenant-id"]);
+        Assert.Equal("Zażółć gęślą jaźń", metadata.Headers["user-name"]);
+        Assert.Equal("value", metadata.Headers["in-process"]);
+    }
+
+    [Fact]
+    public void MapToAsyncomniaProperties_SkipsReservedAndUnsupportedHeaders()
+    {
+        var properties = CreateValidProperties();
+        properties.Headers = new Dictionary<string, object?>
+        {
+            ["tenant-id"] = Encoding.UTF8.GetBytes("acme"),
+            ["x-asyncomnia-broker-retry"] = 2,
+            ["x-asyncomnia-dead-letter-reason"] = Encoding.UTF8.GetBytes("processing-failed"),
+            ["X-Custom"] = Encoding.UTF8.GetBytes("upper-case-prefix"),
+            ["x-death"] = new List<object?>(),
+            ["numeric"] = 42,
+            ["boolean"] = true,
+            ["null-value"] = null
+        };
+
+        var metadata = RabbitMqMessagePropertiesMapper.MapToAsyncomniaProperties(properties);
+
+        var header = Assert.Single(metadata.Headers);
+        Assert.Equal("tenant-id", header.Key);
+        Assert.Equal("acme", header.Value);
+    }
+
+    [Fact]
+    public void MapToAsyncomniaProperties_WhenOnlyReservedHeadersArePresent_ReturnsEmptyHeaders()
+    {
+        var properties = CreateValidProperties();
+        properties.Headers = new Dictionary<string, object?>
+        {
+            ["x-asyncomnia-broker-retry"] = 1
+        };
+
+        var metadata = RabbitMqMessagePropertiesMapper.MapToAsyncomniaProperties(properties);
+
+        Assert.Empty(metadata.Headers);
+    }
+
+    [Fact]
+    public void MapToBrokerAndBack_PreservesHeaders()
+    {
+        var metadata = new MessageMetadata(Guid.NewGuid(), DateTimeOffset.UtcNow)
+        {
+            Headers = new Dictionary<string, string> { ["tenant-id"] = "acme" }
+        };
+
+        var properties = RabbitMqMessagePropertiesMapper.MapToBrokerProperties(
+            "events/clients/client-created",
+            metadata);
+        var roundTripped = RabbitMqMessagePropertiesMapper.MapToAsyncomniaProperties(properties);
+
+        Assert.Equal(metadata.Headers, roundTripped.Headers);
     }
 
     private static BasicProperties CreateValidProperties()

@@ -2,10 +2,9 @@
 using System.Data.Common;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Asyncomnia.Messaging.SqlServer;
-using Asyncomnia.Messaging.SqlServer.Transactions;
-using Asyncomnia.Messaging.Sagas.Persistence;
 using Asyncomnia.Messaging.Sagas;
+using Asyncomnia.Messaging.Sagas.Persistence;
+using Asyncomnia.Messaging.SqlServer.Transactions;
 using Microsoft.Data.SqlClient;
 
 namespace Asyncomnia.Messaging.SqlServer.Sagas;
