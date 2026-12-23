@@ -21,6 +21,7 @@ public static class InboxBuilderExtensions
         builder.Services.AddScoped<IInboundMessagePipeline>(_ => _.GetRequiredService<InboxMessagePipeline>());
 
         builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<InboxOptions>, InboxOptionsValidator>());
+        builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<InboxOptions>, InboxStorageOptionsValidator>());
 
         var optionsBuilder = builder.Services.AddOptions<InboxOptions>();
 

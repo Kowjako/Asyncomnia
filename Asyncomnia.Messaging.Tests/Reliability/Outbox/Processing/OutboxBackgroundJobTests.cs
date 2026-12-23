@@ -13,20 +13,25 @@ namespace Asyncomnia.Messaging.Tests.Reliability.Outbox.Processing;
 public sealed class OutboxBackgroundJobTests
 {
     [Fact]
-    public async Task StartAsync_WhenProcessorCannotBeResolved_PropagatesConfigurationError()
+    public async Task RunWorkerAsync_WhenProcessorCannotBeResolved_LogsErrorAndKeepsWorkerRunning()
     {
-        var options = new OutboxOptions();
+        var options = new OutboxOptions { WorkerCount = 1 };
         await using var provider = new ServiceCollection().BuildServiceProvider();
-        using var job = CreateJob(provider, options, TimeProvider.System, out _);
+        var timeProvider = new ManualTimeProvider();
+        using var job = CreateJob(provider, options, timeProvider, out var logger);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
 
-        var exception = await Record.ExceptionAsync(async () =>
-        {
-            await job.StartAsync(CancellationToken.None);
-            await (job.ExecuteTask ?? Task.CompletedTask);
-        });
+        await job.StartAsync(CancellationToken.None);
+        // The worker waits before the next attempt instead of failing
+        await timeProvider.WaitForTimerAsync(timeout.Token);
 
-        var configurationException = Assert.IsType<InvalidOperationException>(exception);
-        Assert.Contains(nameof(OutboxBatchProcessor), configurationException.Message);
+        var error = Assert.Single(logger.Entries, entry => entry.LogLevel == LogLevel.Error);
+        var exception = Assert.IsType<InvalidOperationException>(error.Exception);
+        Assert.Contains(nameof(OutboxBatchProcessor), exception.Message);
+        Assert.NotNull(job.ExecuteTask);
+        Assert.False(job.ExecuteTask.IsCompleted);
+
+        await job.StopAsync(timeout.Token);
     }
 
     [Fact]

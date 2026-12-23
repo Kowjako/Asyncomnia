@@ -3,10 +3,10 @@ using Asyncomnia.Messaging.DelayedPublishing;
 using Asyncomnia.Messaging.Inbox;
 using Asyncomnia.Messaging.Outbox;
 using Asyncomnia.Messaging.Retention;
+using Asyncomnia.Messaging.Tests.TestDoubles.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
-using Moq;
 
 namespace Asyncomnia.Messaging.Tests.Reliability.DependencyInjection;
 
@@ -16,8 +16,9 @@ public sealed class AsyncomniaMessagingConfigurationTests
     public void AddAsyncomniaMessaging_WithReliabilityFeatures_AppliesAllConfiguration()
     {
         var services = new ServiceCollection();
-        services.AddSingleton(Mock.Of<IOutboxStore>());
-        services.AddSingleton(Mock.Of<IOutboxCleanupStore>());
+        services.AddInboxStorageMocks();
+        services.AddOutboxStorageMocks();
+        services.AddDelayedStorageMocks();
 
         services.AddAsyncomniaMessaging(messaging =>
         {

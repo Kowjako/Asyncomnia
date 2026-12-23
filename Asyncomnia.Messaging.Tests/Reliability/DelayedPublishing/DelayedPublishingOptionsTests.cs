@@ -1,5 +1,6 @@
 using Asyncomnia.Messaging.DependencyInjection;
 using Asyncomnia.Messaging.DelayedPublishing;
+using Asyncomnia.Messaging.Tests.TestDoubles.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
@@ -58,10 +59,33 @@ public sealed class DelayedPublishingOptionsTests
             exception.Failures);
     }
 
+    [Fact]
+    public void UseDelayedPublishing_WithoutStorageProvider_ThrowsValidationException()
+    {
+        using var provider = CreateProvider(registerStorage: false);
+        var options = provider.GetRequiredService<IOptions<DelayedPublishingOptions>>();
+
+        var exception = Assert.Throws<OptionsValidationException>(() =>
+        {
+            _ = options.Value;
+        });
+
+        Assert.Contains(
+            "Delayed publishing storage is not configured. Register a storage provider, for example by calling UseSqlServer(...).",
+            exception.Failures);
+    }
+
     private static ServiceProvider CreateProvider(
-        Action<DelayedPublishingOptions>? configure = null)
+        Action<DelayedPublishingOptions>? configure = null,
+        bool registerStorage = true)
     {
         var services = new ServiceCollection();
+
+        if (registerStorage)
+        {
+            services.AddDelayedStorageMocks();
+        }
+
         var builder = services.AddAsyncomniaMessaging();
 
         if (configure is null)

@@ -2,6 +2,7 @@ using Asyncomnia.Messaging.DependencyInjection;
 using Asyncomnia.Messaging.Inbound;
 using Asyncomnia.Messaging.Inbox;
 using Asyncomnia.Messaging.Retention;
+using Asyncomnia.Messaging.Tests.TestDoubles.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
@@ -15,6 +16,7 @@ public sealed class InboxBuilderExtensionsTests
     public void UseInbox_ReturnsSameMessagingBuilderAndAppliesConfiguration()
     {
         var services = new ServiceCollection();
+        services.AddInboxStorageMocks();
         var builder = services.AddAsyncomniaMessaging();
         InboxOptions? configuredOptions = null;
 
@@ -80,9 +82,9 @@ public sealed class InboxBuilderExtensionsTests
             services,
             descriptor => descriptor.ServiceType == typeof(InboxMessagePipeline));
         Assert.Equal(ServiceLifetime.Scoped, inboxPipeline.Lifetime);
-        Assert.Single(
-            services,
-            descriptor => descriptor.ServiceType == typeof(IValidateOptions<InboxOptions>));
+        Assert.Equal(
+            2,
+            services.Count(descriptor => descriptor.ServiceType == typeof(IValidateOptions<InboxOptions>)));
 
         var hostedService = Assert.Single(
             services,

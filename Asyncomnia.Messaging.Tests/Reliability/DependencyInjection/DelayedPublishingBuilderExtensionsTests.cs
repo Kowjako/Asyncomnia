@@ -5,6 +5,7 @@ using Asyncomnia.Messaging.DelayedPublishing.Processing;
 using Asyncomnia.Messaging.Outbox;
 using Asyncomnia.Messaging.Outbox.Processing;
 using Asyncomnia.Messaging.Retention;
+using Asyncomnia.Messaging.Tests.TestDoubles.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
@@ -18,6 +19,7 @@ public sealed class DelayedPublishingBuilderExtensionsTests
     public void UseDelayedPublishing_ReturnsSameMessagingBuilderAndAppliesConfiguration()
     {
         var services = new ServiceCollection();
+        services.AddDelayedStorageMocks();
         var builder = services.AddAsyncomniaMessaging();
         DelayedPublishingOptions? configuredOptions = null;
 
@@ -86,8 +88,7 @@ public sealed class DelayedPublishingBuilderExtensionsTests
     public void UseDelayedPublishing_RegistersOutboxProcessingWithoutReplacingOutboundPipeline()
     {
         var services = new ServiceCollection();
-        services.AddSingleton(Mock.Of<IOutboxStore>());
-        services.AddSingleton(Mock.Of<IOutboxCleanupStore>());
+        services.AddOutboxStorageMocks();
         var builder = services.AddAsyncomniaMessaging();
 
         builder.UseDelayedPublishing();

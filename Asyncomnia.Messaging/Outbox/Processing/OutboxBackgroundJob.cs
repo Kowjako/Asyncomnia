@@ -38,11 +38,13 @@ internal sealed class OutboxBackgroundJob : BackgroundService
         {
             var processedCount = 0;
 
-            await using var scope = _scopeFactory.CreateAsyncScope();
-            var processor = scope.ServiceProvider.GetRequiredService<OutboxBatchProcessor>();
-
+            // Scope creation and dependency resolution are inside try: a resolution error is logged and retried
+            // in the next cycle instead of stopping the worker (and the host)
             try
             {
+                await using var scope = _scopeFactory.CreateAsyncScope();
+                var processor = scope.ServiceProvider.GetRequiredService<OutboxBatchProcessor>();
+
                 processedCount = await processor.ProcessBatchAsync(token);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)

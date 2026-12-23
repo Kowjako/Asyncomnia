@@ -1,5 +1,6 @@
 using Asyncomnia.Messaging.Sagas;
 using Asyncomnia.Messaging.Sagas.Persistence;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Asyncomnia.Messaging.Tests.Sagas.Configuration;
 
@@ -77,6 +78,20 @@ public sealed class SagaDefinitionValidatorTests
             failure.Contains("invalid source versions") && failure.Contains(fromVersion.ToString()));
     }
 
+    [Fact]
+    public void Validate_WhenSagaRepositoryIsNotRegistered_ReturnsFailureWithSagaName()
+    {
+        var definition = new SagaDefinition<TestSagaInstance>("tests/orders", 1, []);
+        var validator = new SagaDefinitionValidator<TestSagaInstance>(definition, new StubServiceProviderIsService(registered: false));
+
+        var result = validator.Validate(null, new SagaOptions());
+
+        Assert.True(result.Failed);
+        var failure = Assert.Single(result.Failures);
+        Assert.Contains("tests/orders", failure);
+        Assert.Contains("storage is not configured", failure);
+    }
+
     private static SagaDefinitionValidator<TestSagaInstance> CreateValidator(
         int dataVersion,
         params ISagaUpcaster<TestSagaInstance>[] upcasters)
@@ -85,7 +100,15 @@ public sealed class SagaDefinitionValidatorTests
             "tests/orders",
             dataVersion,
             upcasters);
-        return new SagaDefinitionValidator<TestSagaInstance>(definition);
+        return new SagaDefinitionValidator<TestSagaInstance>(definition, new StubServiceProviderIsService(registered: true));
+    }
+
+    private sealed class StubServiceProviderIsService(bool registered) : IServiceProviderIsService
+    {
+        public bool IsService(Type serviceType)
+        {
+            return registered && serviceType == typeof(ISagaRepository<TestSagaInstance>);
+        }
     }
 
     private sealed class StubUpcaster(int fromVersion) : ISagaUpcaster<TestSagaInstance>

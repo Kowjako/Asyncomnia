@@ -5,6 +5,7 @@ using Asyncomnia.Messaging.Retention;
 using Asyncomnia.Messaging.Sagas;
 using Asyncomnia.Messaging.Sagas.Persistence;
 using Asyncomnia.Messaging.Tests.Sagas.TestDoubles;
+using Asyncomnia.Messaging.Tests.TestDoubles.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Moq;
@@ -16,7 +17,7 @@ public sealed class SagaOptionsValidatorTests
     [Fact]
     public void Validate_WithoutInboxAndOutbox_ReturnsBothFailures()
     {
-        var validator = new SagaOptionsValidator(new StubServiceProviderIsService(), []);
+        var validator = new SagaOptionsValidator(new StubServiceProviderIsService(typeof(ISagaCleanupStore)), []);
 
         var result = validator.Validate(null, new SagaOptions());
 
@@ -29,7 +30,7 @@ public sealed class SagaOptionsValidatorTests
     [Fact]
     public void Validate_WithOnlyInbox_ReturnsOutboxFailure()
     {
-        var services = new StubServiceProviderIsService(typeof(InboxMessagePipeline));
+        var services = new StubServiceProviderIsService(typeof(ISagaCleanupStore), typeof(InboxMessagePipeline));
         var validator = new SagaOptionsValidator(services, []);
 
         var result = validator.Validate(null, new SagaOptions());
@@ -42,7 +43,7 @@ public sealed class SagaOptionsValidatorTests
     [Fact]
     public void Validate_WithOnlyOutbox_ReturnsInboxFailure()
     {
-        var services = new StubServiceProviderIsService(typeof(OutboxMessagePipeline));
+        var services = new StubServiceProviderIsService(typeof(ISagaCleanupStore), typeof(OutboxMessagePipeline));
         var validator = new SagaOptionsValidator(services, []);
 
         var result = validator.Validate(null, new SagaOptions());
@@ -56,6 +57,7 @@ public sealed class SagaOptionsValidatorTests
     public void Validate_WithInboxAndOutbox_ReturnsSuccess()
     {
         var services = new StubServiceProviderIsService(
+            typeof(ISagaCleanupStore),
             typeof(InboxMessagePipeline),
             typeof(OutboxMessagePipeline));
         var validator = new SagaOptionsValidator(services, []);
@@ -117,9 +119,35 @@ public sealed class SagaOptionsValidatorTests
     }
 
     [Fact]
+    public void Validate_WhenCleanupIsEnabledWithoutCleanupStore_ReturnsFailure()
+    {
+        var validator = new SagaOptionsValidator(
+            new StubServiceProviderIsService(typeof(InboxMessagePipeline), typeof(OutboxMessagePipeline)),
+            []);
+
+        var result = validator.Validate(null, new SagaOptions());
+
+        Assert.True(result.Failed);
+        Assert.Contains("ISagaCleanupStore", Assert.Single(result.Failures));
+    }
+
+    [Fact]
+    public void Validate_WhenCleanupIsDisabled_DoesNotRequireCleanupStore()
+    {
+        var validator = new SagaOptionsValidator(
+            new StubServiceProviderIsService(typeof(InboxMessagePipeline), typeof(OutboxMessagePipeline)),
+            []);
+
+        var result = validator.Validate(null, new SagaOptions { CleanupEnabled = false });
+
+        Assert.True(result.Succeeded);
+    }
+
+    [Fact]
     public void Validate_WhenDifferentSagaTypesUseSameName_ReturnsFailure()
     {
         var services = new StubServiceProviderIsService(
+            typeof(ISagaCleanupStore),
             typeof(InboxMessagePipeline),
             typeof(OutboxMessagePipeline));
         ISagaDefinition[] definitions =
@@ -141,6 +169,7 @@ public sealed class SagaOptionsValidatorTests
     public void RegisteredSaga_WithoutInboxAndOutbox_StartupValidationThrowsOptionsValidationException()
     {
         var services = new ServiceCollection();
+        services.AddSagaStorageMocks<TestSagaInstance>();
         new AsyncomniaMessagingBuilder(services)
             .RegisterAsyncomniaSaga<MinimalStateMachine, TestSagaInstance>("tests/minimal");
         using var provider = services.BuildServiceProvider();
@@ -158,8 +187,9 @@ public sealed class SagaOptionsValidatorTests
     public void RegisteredSaga_WithInboxAndOutbox_StartupValidationSucceeds()
     {
         var services = new ServiceCollection();
-        services.AddSingleton(Mock.Of<IOutboxStore>());
-        services.AddSingleton(Mock.Of<IOutboxCleanupStore>());
+        services.AddInboxStorageMocks();
+        services.AddOutboxStorageMocks();
+        services.AddSagaStorageMocks<TestSagaInstance>();
         services.AddAsyncomniaMessaging()
             .UseInbox()
             .UseOutbox()
@@ -178,6 +208,7 @@ public sealed class SagaOptionsValidatorTests
     public void RegisteredSaga_WithInboxAndDelayedPublishing_StillRequiresOutboxPipeline()
     {
         var services = new ServiceCollection();
+        services.AddSagaStorageMocks<TestSagaInstance>();
         services.AddAsyncomniaMessaging()
             .UseInbox()
             .UseDelayedPublishing()
@@ -205,6 +236,7 @@ public sealed class SagaOptionsValidatorTests
     {
         return new SagaOptionsValidator(
             new StubServiceProviderIsService(
+                typeof(ISagaCleanupStore),
                 typeof(InboxMessagePipeline),
                 typeof(OutboxMessagePipeline)),
             []);

@@ -1,14 +1,20 @@
 ﻿using Asyncomnia.Messaging.Sagas.Persistence;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
 namespace Asyncomnia.Messaging.Sagas;
 
-internal sealed class SagaDefinitionValidator<TSagaInstance>(SagaDefinition<TSagaInstance> definition)
+internal sealed class SagaDefinitionValidator<TSagaInstance>(SagaDefinition<TSagaInstance> definition, IServiceProviderIsService services)
     : IValidateOptions<SagaOptions> where TSagaInstance : AsyncomniaSagaInstance
 {
     public ValidateOptionsResult Validate(string? name, SagaOptions options)
     {
         var failures = new List<string>();
+
+        if (!services.IsService(typeof(ISagaRepository<TSagaInstance>)))
+        {
+            failures.Add($"Saga '{definition.SagaName}' storage is not configured. Register a saga repository, for example by calling UseSqlServer(...).");
+        }
 
         if (definition.DataVersion < 1)
         {

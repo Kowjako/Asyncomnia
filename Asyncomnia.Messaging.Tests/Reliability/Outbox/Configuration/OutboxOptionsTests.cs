@@ -1,5 +1,6 @@
 using Asyncomnia.Messaging.DependencyInjection;
 using Asyncomnia.Messaging.Outbox;
+using Asyncomnia.Messaging.Transport;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Moq;
@@ -204,6 +205,22 @@ public sealed class OutboxOptionsTests
     }
 
     [Fact]
+    public void UseOutbox_WithoutTransport_ThrowsValidationException()
+    {
+        using var provider = CreateProvider(registerTransport: false);
+        var options = provider.GetRequiredService<IOptions<OutboxOptions>>();
+
+        var exception = Assert.Throws<OptionsValidationException>(() =>
+        {
+            _ = options.Value;
+        });
+
+        Assert.Contains(
+            "Outbox requires an outbound transport to dispatch messages. Register a transport, for example by calling UseRabbitMq(...).",
+            exception.Failures);
+    }
+
+    [Fact]
     public void UseOutbox_WithCleanupEnabledAndWithoutCleanupStore_ThrowsValidationException()
     {
         using var provider = CreateProvider(registerCleanupStore: false);
@@ -291,7 +308,8 @@ public sealed class OutboxOptionsTests
     private static ServiceProvider CreateProvider(
         Action<OutboxOptions>? configure = null,
         bool registerOutboxStore = true,
-        bool registerCleanupStore = true)
+        bool registerCleanupStore = true,
+        bool registerTransport = true)
     {
         var services = new ServiceCollection();
 
@@ -303,6 +321,11 @@ public sealed class OutboxOptionsTests
         if (registerCleanupStore)
         {
             services.AddSingleton(Mock.Of<IOutboxCleanupStore>());
+        }
+
+        if (registerTransport)
+        {
+            services.AddSingleton(Mock.Of<IOutboundTransport>());
         }
 
         var builder = services.AddAsyncomniaMessaging();

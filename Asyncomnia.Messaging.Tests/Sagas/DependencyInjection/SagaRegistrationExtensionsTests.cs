@@ -11,6 +11,7 @@ using Asyncomnia.Messaging.Tests.Sagas.TestDoubles;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
+using Asyncomnia.Messaging.Tests.TestDoubles.Storage;
 
 namespace Asyncomnia.Messaging.Tests.Sagas.DependencyInjection;
 
@@ -209,6 +210,8 @@ public sealed class SagaRegistrationExtensionsTests
         var services = new ServiceCollection();
         services.AddScoped<InboxMessagePipeline>();
         services.AddScoped<OutboxMessagePipeline>();
+        services.AddSagaStorageMocks<TestSagaInstance>();
+        services.AddSagaStorageMocks<SecondSagaInstance>();
         var builder = services.AddAsyncomniaMessaging();
         builder.RegisterAsyncomniaSaga<RegistrationStateMachine, TestSagaInstance>(SagaName);
         builder.RegisterAsyncomniaSaga<SecondEventStateMachine, SecondSagaInstance>(SagaName);

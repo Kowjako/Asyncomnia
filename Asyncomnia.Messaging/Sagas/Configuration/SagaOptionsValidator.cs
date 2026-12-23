@@ -22,6 +22,11 @@ internal sealed class SagaOptionsValidator(IServiceProviderIsService services, I
             failures.Add("Asyncomnia sagas require Outbox processing. Call UseOutbox() when configuring Asyncomnia Messaging.");
         }
 
+        if (options.CleanupEnabled && !services.IsService(typeof(ISagaCleanupStore)))
+        {
+            failures.Add("Saga cleanup is enabled, but the configured storage provider does not support it. Register an ISagaCleanupStore implementation or disable saga cleanup.");
+        }
+
         if (options.FinalizedSagaRetention <= TimeSpan.Zero)
         {
             failures.Add("SagaOptions:FinalizedSagaRetention must be greater than zero");
